@@ -93,8 +93,9 @@ security, and doc-drift checks.
 - The Status panel can run one fixed operator-configured refresh wrapper or
   reconcile known stale references after a refresh. No command is configured by
   default; reconciliation makes bounded read-only `/fts/d/{sid}` checks.
-  Automated refresh is unimplemented. A transient systemd lifecycle smoke test
-  passes; persistent unit installation and enable-at-login remain unverified.
+  Automated refresh is unimplemented. The example systemd unit passed
+  install/enable and lifecycle checks in a private temporary user manager; the
+  host's user manager and login configuration were not modified.
 - The current product license has not been selected.
 
 See the [implementation specification](docs/IMPLEMENTATION_SPEC.md),

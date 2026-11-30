@@ -108,10 +108,11 @@ systemctl --user enable --now search-arpa.service
 systemctl --user status search-arpa.service
 ```
 
-This unit is a starting point. The app passed a transient user-service
-start/restart/stop smoke check with isolated config and state, but this example
-has not been installed and enabled as a persistent unit. Run this command to
-repeat the transient check:
+This unit is a starting point. The example unit passed install/enable,
+start/restart/stop, and auto-start after private user-manager restart inside a
+temporary systemd manager with isolated config and state. The host's actual
+user manager and unit configuration were not modified. Run this command to
+repeat the isolated lifecycle check:
 
 ```sh
 UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run python scripts/verify_user_service.py

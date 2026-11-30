@@ -44,8 +44,7 @@ unmet.
   only a fixed operator-configured local wrapper; none is configured by default.
   The app checks `/i` compatibility after the wrapper exits, but cannot prove
   scan coverage or that the configured workflow updated the intended index.
-  Native open/reveal, PII plugin fixture, and systemd
-  lifecycle acceptance are not implemented.
+  Native open/reveal and a real PII plugin fixture are not implemented.
 - The current configured compatibility version and default endpoint are
   examples only. The owner's service has not been accessed.
 - A 200-file synthetic warm lexical-search smoke benchmark is recorded in
@@ -71,9 +70,10 @@ concurrent writers, restart reconciliation after an actual crash, every
 FreeDesktop Trash implementation, or M3's full A13–A22 acceptance set.
 Path-based GIO retains a documented rename race.
 
-The app cannot verify a scan's coverage. A transient systemd user-service
-start/restart/stop check passed with isolated config and state; installing and
-enabling the persistent example unit remains a release blocker. The read-only
+The app cannot verify a scan's coverage. The example unit passed install/enable,
+service lifecycle, and auto-start after a private user-manager restart using
+isolated config and state. The host's actual user manager and login session were
+not modified or tested. The read-only
 `doctor` command checks configuration, `/i`
 compatibility, mappings, and local GIO availability; it cannot prove model
 compatibility or a specific mount's Trash behavior. M4 and M5 are partial.

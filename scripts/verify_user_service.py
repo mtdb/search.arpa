@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-import secrets
 import shutil
 import socket
+import stat
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -16,21 +17,24 @@ from tempfile import TemporaryDirectory
 
 
 def main() -> None:
-    repo = Path(__file__).resolve().parents[1]
-    systemd_run = shutil.which("systemd-run")
-    systemctl = shutil.which("systemctl")
-    uv = shutil.which("uv")
-    if systemd_run is None or systemctl is None or uv is None:
-        raise SystemExit("systemd-run, systemctl and uv are required")
+    if len(sys.argv) == 3 and sys.argv[1] == "--private-manager":
+        _run_private_manager(Path(sys.argv[2]))
+        return
 
-    unit = f"search-arpa-m29-{secrets.token_hex(5)}.service"
+    repo = Path(__file__).resolve().parents[1]
+    dbus_run_session = shutil.which("dbus-run-session")
+    uv = shutil.which("uv")
+    if dbus_run_session is None or uv is None:
+        raise SystemExit("dbus-run-session and uv are required")
+
     with TemporaryDirectory(prefix=".search-arpa-m29-", dir=repo) as temporary:
         root = Path(temporary)
         (root / ".search-arpa-synthetic-service-fixture").write_text(
             "isolated service lifecycle test\n", encoding="utf-8"
         )
         directories = {
-            name: root / name for name in ("home", "config", "state", "data", "cache")
+            name: root / name
+            for name in ("home", "config", "state", "data", "cache", "runtime")
         }
         for directory in directories.values():
             directory.mkdir(mode=0o700)
@@ -56,70 +60,56 @@ def main() -> None:
         secret_path = directories["state"] / "search.arpa" / "bootstrap-secret"
         if not secret_path.is_file() or secret_path.stat().st_mode & 0o077:
             raise AssertionError("isolated bootstrap secret is missing or too broad")
+        bootstrap_secret = secret_path.read_bytes()
 
-        command = [
-            systemd_run,
-            "--user",
-            "--collect",
-            "--unit",
-            unit,
-            "--service-type=simple",
-            f"--property=WorkingDirectory={repo}",
-            "--property=Restart=on-failure",
-            "--property=RestartSec=1",
-            "--property=UMask=0077",
-            "--property=NoNewPrivileges=true",
-            "--property=PrivateTmp=true",
-        ]
-        command.extend(
-            f"--setenv={key}={value}"
-            for key, value in environment.items()
-            if key.startswith("XDG_")
-            or key in {"HOME", "UV_CACHE_DIR", "UV_PROJECT_ENVIRONMENT", "UV_LINK_MODE"}
+        service_path = (
+            directories["config"] / "systemd" / "user" / "search-arpa.service"
         )
-        command.extend([uv, "run", "--locked", "python", "-m", "search_arpa", "serve"])
+        service_path.parent.mkdir(mode=0o700, parents=True)
+        service_template = (repo / "deployment/search-arpa.service.example").read_text(
+            encoding="utf-8"
+        )
+        service_text = service_template.replace(
+            "WorkingDirectory=%h/Projects/search_arpa", f"WorkingDirectory={repo}"
+        ).replace("ExecStart=%h/.local/bin/uv", f"ExecStart={uv}")
+        if service_text == service_template:
+            raise AssertionError(
+                "the example service unit did not match expected paths"
+            )
+        service_path.write_text(service_text, encoding="utf-8")
+        service_path.chmod(0o600)
 
-        try:
-            subprocess.run(
-                command, cwd=repo, check=True, capture_output=True, text=True
+        environment["UV_PROJECT_ENVIRONMENT"] = str(repo / ".venv")
+        child_command = [
+            dbus_run_session,
+            "--",
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "--private-manager",
+            str(root),
+        ]
+        result = subprocess.run(
+            child_command,
+            cwd=repo,
+            env=environment,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                "private systemd user-manager lifecycle failed: "
+                f"{result.stderr.strip() or result.stdout.strip()}"
             )
-            _wait_for_health(app_origin, expected=True)
-            _assert_active(systemctl, unit)
-
-            subprocess.run([systemctl, "--user", "restart", unit], check=True)
-            _wait_for_health(app_origin, expected=True)
-            _assert_active(systemctl, unit)
-
-            subprocess.run([systemctl, "--user", "stop", unit], check=True)
-            _wait_for_health(app_origin, expected=False)
-            print(
-                json.dumps(
-                    {
-                        "unit": unit,
-                        "lifecycle": ["start", "health", "restart", "health", "stop"],
-                        "app_port": port,
-                        "upstream_origin": "synthetic unreachable loopback port",
-                        "bootstrap_secret_mode": oct(
-                            secret_path.stat().st_mode & 0o777
-                        ),
-                        "fixture_marker": ".search-arpa-synthetic-service-fixture",
-                    },
-                    sort_keys=True,
-                )
-            )
-        finally:
-            subprocess.run(
-                [systemctl, "--user", "stop", unit],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            subprocess.run(
-                [systemctl, "--user", "reset-failed", unit],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+        if (
+            not secret_path.is_file()
+            or secret_path.read_bytes() != bootstrap_secret
+            or secret_path.stat().st_mode & 0o077
+        ):
+            raise AssertionError("bootstrap state changed across service restarts")
+        print(result.stdout.strip())
+        _prepare_tree_for_removal(root)
 
 
 def _test_config(port: int, app_origin: str) -> str:
@@ -145,6 +135,7 @@ def _isolated_environment(directories: dict[str, Path]) -> dict[str, str]:
             "XDG_STATE_HOME": str(directories["state"]),
             "XDG_DATA_HOME": str(directories["data"]),
             "XDG_CACHE_HOME": str(directories["cache"]),
+            "XDG_RUNTIME_DIR": str(directories["runtime"]),
             "UV_CACHE_DIR": "/tmp/search-arpa-uv-cache",
             "UV_PROJECT_ENVIRONMENT": str(
                 Path(__file__).resolve().parents[1] / ".venv"
@@ -180,6 +171,158 @@ def _assert_active(systemctl: str, unit: str) -> None:
     )
     if result.returncode != 0 or result.stdout.strip() != "active":
         raise AssertionError("isolated systemd user service is not active")
+
+
+def _assert_enabled(systemctl: str, unit: str) -> None:
+    result = subprocess.run(
+        [systemctl, "--user", "is-enabled", unit], capture_output=True, text=True
+    )
+    if result.returncode != 0 or result.stdout.strip() != "enabled":
+        raise AssertionError("isolated systemd user service is not enabled")
+
+
+def _run_private_manager(root: Path) -> None:
+    systemctl = shutil.which("systemctl")
+    systemd = Path("/usr/lib/systemd/systemd")
+    if systemctl is None or not systemd.is_file():
+        raise SystemExit("systemctl and /usr/lib/systemd/systemd are required")
+
+    manager_log = root / "state" / "systemd-manager.log"
+    manager: subprocess.Popen[bytes] | None = _start_manager(systemd, manager_log)
+    try:
+        assert manager is not None
+        _wait_for_manager(systemctl, manager)
+        subprocess.run([systemctl, "--user", "daemon-reload"], check=True)
+        subprocess.run(
+            [systemctl, "--user", "enable", "--now", "search-arpa.service"],
+            check=True,
+        )
+        app_origin = _app_origin(root)
+        _wait_for_health(app_origin, expected=True)
+        _assert_active(systemctl, "search-arpa.service")
+        _assert_enabled(systemctl, "search-arpa.service")
+
+        subprocess.run(
+            [systemctl, "--user", "restart", "search-arpa.service"], check=True
+        )
+        _wait_for_health(app_origin, expected=True)
+
+        subprocess.run([systemctl, "--user", "stop", "search-arpa.service"], check=True)
+        _wait_for_health(app_origin, expected=False)
+        _assert_enabled(systemctl, "search-arpa.service")
+        _stop_manager(systemctl, manager)
+
+        manager = _start_manager(systemd, manager_log)
+        _wait_for_manager(systemctl, manager)
+        _wait_for_health(app_origin, expected=True)
+        _assert_active(systemctl, "search-arpa.service")
+        _assert_enabled(systemctl, "search-arpa.service")
+
+        subprocess.run(
+            [systemctl, "--user", "disable", "--now", "search-arpa.service"],
+            check=True,
+        )
+        _wait_for_health(app_origin, expected=False)
+        _stop_manager(systemctl, manager)
+        manager = None
+        print(
+            json.dumps(
+                {
+                    "lifecycle": [
+                        "enable-and-start",
+                        "health",
+                        "restart",
+                        "stop",
+                        "manager-restart",
+                        "enabled-unit-autostart",
+                        "disable-and-stop",
+                    ],
+                    "app_port": _port_from_origin(app_origin),
+                    "bootstrap_secret_mode": "0o600",
+                    "upstream_origin": "synthetic unreachable loopback port",
+                },
+                sort_keys=True,
+            )
+        )
+    finally:
+        if manager is not None:
+            try:
+                subprocess.run(
+                    [systemctl, "--user", "disable", "--now", "search-arpa.service"],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                )
+                _stop_manager(systemctl, manager)
+            except (subprocess.TimeoutExpired, OSError):
+                manager.terminate()
+                manager.wait(timeout=5)
+
+
+def _start_manager(systemd: Path, log_path: Path) -> subprocess.Popen[bytes]:
+    log_file = log_path.open("ab")
+    try:
+        manager = subprocess.Popen(
+            [str(systemd), "--user", "--log-target=console"],
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+        )
+    finally:
+        log_file.close()
+    return manager
+
+
+def _wait_for_manager(systemctl: str, manager: subprocess.Popen[bytes]) -> None:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if manager.poll() is not None:
+            raise RuntimeError("private systemd user manager exited during startup")
+        result = subprocess.run(
+            [systemctl, "--user", "show-environment"],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            return
+        time.sleep(0.1)
+    raise TimeoutError("private systemd user manager did not become ready")
+
+
+def _stop_manager(systemctl: str, manager: subprocess.Popen[bytes]) -> None:
+    subprocess.run(
+        [systemctl, "--user", "exit"],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    manager.wait(timeout=10)
+
+
+def _app_origin(root: Path) -> str:
+    config_path = root / "config" / "search.arpa" / "config.toml"
+    for line in config_path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("allowed_origins ="):
+            return line.split('"', 2)[1]
+    raise RuntimeError("isolated app origin is missing from test configuration")
+
+
+def _port_from_origin(origin: str) -> int:
+    return int(origin.rsplit(":", 1)[1])
+
+
+def _prepare_tree_for_removal(root: Path) -> None:
+    for directory, subdirectories, filenames in os.walk(root, topdown=True):
+        current = Path(directory)
+        current.chmod(0o700)
+        for name in subdirectories:
+            child = current / name
+            if not child.is_symlink():
+                child.chmod(0o700)
+        for name in filenames:
+            child = current / name
+            if not child.is_symlink() and stat.S_ISREG(child.lstat().st_mode):
+                child.chmod(0o600)
 
 
 if __name__ == "__main__":

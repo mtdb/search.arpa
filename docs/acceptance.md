@@ -189,15 +189,16 @@ checkout because the detector did not resolve the temporary snapshot range.
   — **5 passed**. Four parameterized negative paths used a marked temporary
   corpus and synthetic upstream responses; one path also exercised a real GIO
   move and verified idempotent replay did not add another Trash item.
-- **A29 — transient user-service lifecycle:**
+- **A29 — isolated user-service lifecycle:**
   `UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run python scripts/verify_user_service.py`
-  — passed. A uniquely named transient search.arpa unit started, returned
-  `{"status":"ok"}` from `/api/health`, restarted and returned healthy again,
-  then stopped and became unavailable. The check used a marked temporary XDG
-  tree, verified a synthetic secret with mode 0600, and configured an
-  unreachable dummy upstream; it did not query sist2. It used the same
-  command, loopback binding, and relevant security properties as the example
-  unit, but did not install or enable that persistent unit.
+  — passed. The example unit was installed and enabled in a private temporary
+  systemd user manager/D-Bus session. It returned `{"status":"ok"}` from
+  `/api/health`, restarted healthy, stopped and became unavailable, then
+  auto-started healthy when the private manager restarted with the unit still
+  enabled. The harness disabled it and removed its isolated XDG/config/state
+  tree. It verified the synthetic bootstrap secret stayed unchanged with mode
+  0600 and configured an unreachable dummy upstream; no sist2 request was
+  made. The host's existing user manager and unit configuration were untouched.
 - **Latest verification after the API route split:**
   `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run ruff format src/search_arpa`
   reported 16 files unchanged; `ruff check src/search_arpa`, `mypy`, and
@@ -323,7 +324,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A26 | Partial | Mock tests cover incompatible version; R observed SQLite `/status` 500 and the adapter refuses redirects. Timeout/unreachable/schema cases are not all exercised with the real fixture. |
 | A27 | Not verified | No outbound-network-blocked installed-model inference test; no model is installed. |
 | A28 | Partial | Chromium exercised keyboard search, image gallery controls, shift selection, review cancellation, and the status panel. Narrow viewport, full focus management, and contrast checks remain. |
-| A29 | Partial | `scripts/verify_user_service.py` verified a transient user unit start, health check, restart, and stop using isolated config/state and no sist2 requests; `systemd-analyze verify` accepted the example unit syntax. Persistent installation, enable-at-login behavior, and restart-after-login remain unverified. |
+| A29 | Pass for isolated systemd user fixture | The example unit was installed/enabled in a private temporary systemd user manager, served health on loopback, survived service restart with its synthetic secret unchanged, stopped cleanly, and auto-started after the private manager restarted. The test used a dummy unreachable upstream and made no sist2 requests. It did not modify or verify the host's actual user manager at login. |
 | A30 | Partial | Trash stays disabled in normal app runs. GIO rejected the sandbox's internal `/tmp` mount; no permanent-delete fallback exists. Other headless/mount conditions remain untested. |
 
 ### M4 refresh control extension
