@@ -278,9 +278,32 @@ test("clears selection on real sort, filter, view, and query changes", async ({
   const firstCheckbox = page
     .locator('input[type="checkbox"][aria-label^="Select "]')
     .first();
+  const checkboxes = page.locator(
+    'input[type="checkbox"][aria-label^="Select "]',
+  );
+  await expect(checkboxes).toHaveCount(10);
   await expect(firstCheckbox).toBeVisible();
   await firstCheckbox.check();
   await expect(page.getByLabel("Selected files")).toContainText("1 selected");
+
+  await page
+    .getByRole("button", { name: "Select eligible files on this page" })
+    .click();
+  await expect(page.getByLabel("Selected files")).toContainText("10 selected");
+  for (let index = 0; index < 10; index += 1) {
+    await expect(checkboxes.nth(index)).toBeChecked();
+  }
+  await page.getByRole("button", { name: "Deselect all" }).click();
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  for (let index = 0; index < 10; index += 1) {
+    await expect(checkboxes.nth(index)).not.toBeChecked();
+  }
+
+  await firstCheckbox.check();
+  await checkboxes.last().click({ modifiers: ["Shift"] });
+  for (let index = 0; index < 10; index += 1) {
+    await expect(checkboxes.nth(index)).toBeChecked();
+  }
 
   await page.getByLabel("Sort results").selectOption("name");
   await expect(page.getByLabel("Selected files")).toHaveCount(0);
