@@ -33,6 +33,7 @@ mkdir -p "$FIXTURE"/{corpus/nested,indexes,home,xdg-config,xdg-cache,xdg-state}
 printf 'SYNTHETIC FIXTURE: hidden beach photo described in words, token coast-fixture-241.\n' > "$FIXTURE/corpus/coast-notes.txt"
 printf 'SYNTHETIC FIXTURE: mountain snow report, token alpine-fixture-582.\n' > "$FIXTURE/corpus/mountain-notes.txt"
 printf 'SYNTHETIC FIXTURE: trash integration token trash-fixture-913.\n' > "$FIXTURE/corpus/trash-target-fixture-913.txt"
+printf 'SYNTHETIC RANGE FIXTURE: byte range verification 0123456789.\n' > "$FIXTURE/corpus/range-note.txt"
 printf 'SYNTHETIC FILTER FIXTURE: nested coast trail, token coast-nested-010.\n' > "$FIXTURE/corpus/nested/coast-folder-fixture-010.txt"
 printf 'SYNTHETIC QUERY FIXTURE: café résumé quotes "quoted phrase", token query-special-731.\n' > "$FIXTURE/corpus/query-notes.txt"
 touch -d @1735689600 "$FIXTURE/corpus/coast-notes.txt"
@@ -101,7 +102,7 @@ and [`web_fts.c`](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e
 | `/status` | `GET`, HTTP 500 with SQLite in this fixture. In this version the implementation calls the Elasticsearch status helper even when SQLite search is selected. Do not use it as SQLite health. |
 | `/fts/search` | `POST` JSON, HTTP 200. The original client sends fields such as `pageSize`, `sort`, optional `query`, `fetchAggregations`, `highlight`, `highlightContextSize`, `searchInPath`, filters, and cursor `after`. |
 | `/fts/d/{sid}` | `GET`, HTTP 200 for the tested document and JSON metadata body. Requires the exact composite ID described below; the decimal `_id` used directly returns 404. |
-| `/f/{sid}` | `GET`, HTTP 200 for the tested synthetic text and image originals. Text response had `Accept-Ranges: bytes`, `Cache-Control: no-store`, inline disposition, and the correct text MIME. Do not follow redirects for untrusted rewrites. |
+| `/f/{sid}` | `GET`, HTTP 200 for the tested synthetic text and image originals. Text response had `Accept-Ranges: bytes`, `Cache-Control: no-store`, inline disposition, and the correct text MIME. A fresh pinned fixture returned HTTP 206 and exact `Content-Range`/body for `Range: bytes=0-8`. Do not follow redirects for untrusted rewrites. |
 | `/t/{sid}` | `GET`, HTTP 200 for the generated JPEG thumbnail. Release 4.1.2 returned a WebP (`RIFF` magic) body while labeling it `Content-Type: image/jpeg`; validate/sniff bytes or normalize MIME in the application. |
 | `/fts/mimetypes`, `/fts/dateRange`, `/fts/tags` | Source and original client establish `GET`; not required for the initial lexical slice. |
 | `/fts/paths`, `/fts/suggestTags` | Source and original client establish `POST`; paths takes JSON fields including `indexId`, `minDepth`, `maxDepth`, and optional `prefix`; tag suggestions takes a JSON string prefix. |

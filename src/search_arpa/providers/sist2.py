@@ -110,9 +110,17 @@ class Sist2Provider:
             raise UpstreamError("sist2 returned an incompatible document response")
         return True
 
-    async def bytes(self, route: str, *, limit: int) -> tuple[bytes, httpx.Headers]:
+    async def bytes(
+        self,
+        route: str,
+        *,
+        limit: int,
+        request_headers: dict[str, str] | None = None,
+    ) -> tuple[bytes, httpx.Headers, int]:
         try:
-            async with self.client.stream("GET", route) as response:
+            async with self.client.stream(
+                "GET", route, headers=request_headers
+            ) as response:
                 if response.is_redirect:
                     raise UpstreamError(
                         "sist2 returned a redirect; the file is unavailable"
@@ -129,7 +137,7 @@ class Sist2Provider:
                         raise UpstreamError(
                             "the file exceeds the configured preview limit"
                         )
-                return bytes(output), response.headers
+                return bytes(output), response.headers, response.status_code
         except httpx.TimeoutException as error:
             raise UpstreamError(
                 "sist2 did not respond before the request timed out"

@@ -96,14 +96,19 @@ def _verify_container() -> None:
         pytest.fail("fixture container is not isolated on the expected loopback port")
 
 
-def _request(path: str, payload: dict[str, Any] | None = None) -> tuple[bytes, Any]:
+def _request(
+    path: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    extra_headers: dict[str, str] | None = None,
+) -> tuple[bytes, Any]:
     base_url = _fixture_url()
     _verify_container()
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     request = Request(
         f"{base_url}{path}",
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **(extra_headers or {})},
     )
     with urlopen(request, timeout=5) as response:
         body = response.read()
@@ -184,6 +189,11 @@ def test_document_lookup_and_original_use_composite_sid(
     assert original_body.decode("utf-8") == EXPECTED_TEXT
     assert headers.get_content_type() == "text/plain"
     assert headers.get("Accept-Ranges") == "bytes"
+    range_body, range_headers = _request(
+        f"/f/{sid}", extra_headers={"Range": "bytes=0-8"}
+    )
+    assert range_body == EXPECTED_TEXT.encode()[:9]
+    assert range_headers.get("Content-Range") == f"bytes 0-8/{len(EXPECTED_TEXT)}"
 
 
 def test_generated_image_thumbnail_contract(fixture_index_id: int) -> None:
@@ -336,6 +346,22 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
         assert download.status_code == 200
         assert download.content == EXPECTED_TEXT.encode()
         assert "attachment" in download.headers["content-disposition"]
+        ranged = client.get(
+            f"/api/files/{item['ref']}/download", headers={"Range": "bytes=0-8"}
+        )
+        assert ranged.status_code == 206
+        assert ranged.content == EXPECTED_TEXT.encode()[:9]
+        assert ranged.headers["content-range"] == (
+            f"bytes 0-8/{len(EXPECTED_TEXT.encode())}"
+        )
+        unsatisfiable = client.get(
+            f"/api/files/{item['ref']}/download",
+            headers={"Range": f"bytes={len(EXPECTED_TEXT.encode())}-"},
+        )
+        assert unsatisfiable.status_code == 416
+        assert unsatisfiable.headers["content-range"] == (
+            f"bytes */{len(EXPECTED_TEXT.encode())}"
+        )
 
         sized = client.post(
             "/api/search",
@@ -415,3 +441,67 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
             "tie-b-fixture-777.txt",
             "tie-c-fixture-777.txt",
         ]
+
+
+def test_real_app_download_forwards_verified_byte_ranges(
+    fixture_index_id: int,
+) -> None:
+    _verify_container()
+    app_origin = "http://127.0.0.1:14093"
+    fixture_url = _fixture_url()
+    secret = b"synthetic-range-contract-secret-only"
+    app = create_app(
+        AppConfig(
+            server=ServerConfig(port=14093, allowed_origins=[app_origin]),
+            sist2=Sist2Config(
+                base_url=fixture_url,
+                allowed_origins=[fixture_url],
+                backend="sqlite",
+            ),
+        ),
+        bootstrap_secret=secret,
+    )
+
+    with TestClient(app, base_url=app_origin) as client:
+        login = client.post(
+            "/api/login",
+            json={"secret": secret.decode()},
+            headers={"Origin": app_origin},
+        )
+        assert login.status_code == 200
+        csrf = client.get("/api/session").json()["csrf_token"]
+        headers = {"Origin": app_origin, "X-CSRF-Token": csrf}
+        search = client.post(
+            "/api/search",
+            json={
+                "query": "verification",
+                "page_size": 10,
+                "filters": {"index_ids": [fixture_index_id]},
+            },
+            headers=headers,
+        )
+        assert search.status_code == 200
+        item = search.json()["items"][0]
+        assert item["name"] == "range-note.txt"
+
+        ranged = client.get(
+            f"/api/files/{item['ref']}/download", headers={"Range": "bytes=0-8"}
+        )
+        assert ranged.status_code == 206
+        assert ranged.content == b"SYNTHETIC"
+        assert ranged.headers["content-range"] == "bytes 0-8/61"
+        assert ranged.headers["accept-ranges"] == "bytes"
+
+        suffix = client.get(
+            f"/api/files/{item['ref']}/download", headers={"Range": "bytes=-3"}
+        )
+        assert suffix.status_code == 206
+        assert suffix.content == b"9.\n"
+        assert suffix.headers["content-range"] == "bytes 58-60/61"
+
+        invalid = client.get(
+            f"/api/files/{item['ref']}/download",
+            headers={"Range": "bytes=0-1,4-5"},
+        )
+        assert invalid.status_code == 416
+        assert invalid.headers["content-range"] == "bytes */61"

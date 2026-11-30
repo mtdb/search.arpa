@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import sys
 import uuid
@@ -55,9 +56,15 @@ def synthetic_transport(
 
     async def respond(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
-        requests.append(
-            {"method": request.method, "path": request.url.path, "body": body}
-        )
+        recorded_request = {
+            "method": request.method,
+            "path": request.url.path,
+            "body": body,
+        }
+        range_header = request.headers.get("range")
+        if range_header is not None:
+            recorded_request["range"] = range_header
+        requests.append(recorded_request)
         if request.url.path == "/i":
             return httpx.Response(
                 200,
@@ -112,9 +119,25 @@ def synthetic_transport(
                 json={"name": "local-note", "extension": "txt", "path": "notes"},
             )
         if request.url.path == f"/f/{DOCUMENT_SID}":
+            content = b"Synthetic local note and text.\n"
+            range_header = request.headers.get("range")
+            if range_header:
+                match = re.fullmatch(r"bytes=(\d+)-(\d+)", range_header)
+                if match is None:
+                    return httpx.Response(416)
+                start, end = (int(value) for value in match.groups())
+                return httpx.Response(
+                    206,
+                    content=content[start : end + 1],
+                    headers={
+                        "Content-Type": "text/plain",
+                        "Accept-Ranges": "bytes",
+                        "Content-Range": f"bytes {start}-{end}/{len(content)}",
+                    },
+                )
             return httpx.Response(
                 200,
-                content=b"Synthetic local note and text.\n",
+                content=content,
                 headers={"Content-Type": "text/plain", "Accept-Ranges": "bytes"},
             )
         if request.url.path == f"/t/{DOCUMENT_SID}" and redirect_thumbnail:
@@ -393,6 +416,23 @@ def test_search_normalizes_highlights_and_safe_preview() -> None:
         download = await client.get(f"/api/files/{reference}/download")
         assert download.content == b"Synthetic local note and text.\n"
         assert "attachment" in download.headers["content-disposition"]
+        ranged = await client.get(
+            f"/api/files/{reference}/download", headers={"Range": "bytes=0-8"}
+        )
+        assert ranged.status_code == 206
+        assert ranged.content == b"Synthetic"
+        assert ranged.headers["content-range"] == "bytes 0-8/31"
+        upstream_range = next(
+            item
+            for item in requests
+            if item["path"] == f"/f/{DOCUMENT_SID}" and item.get("range")
+        )
+        assert upstream_range["range"] == "bytes=0-8"
+        unsatisfiable = await client.get(
+            f"/api/files/{reference}/download", headers={"Range": "bytes=31-"}
+        )
+        assert unsatisfiable.status_code == 416
+        assert unsatisfiable.headers["content-range"] == "bytes */31"
         invalid_ref = await client.get("/api/files/not-a-reference/preview")
         assert invalid_ref.status_code == 404
 

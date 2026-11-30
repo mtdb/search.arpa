@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -138,7 +139,7 @@ class SearchRoutes:
                 status_code=415, detail="archive member thumbnails are unavailable"
             )
         await self.context.validate_document(sid, name, extension, path)
-        body, _ = await self.context.provider.bytes(
+        body, _, _ = await self.context.provider.bytes(
             f"t/{quote(sid, safe='.')}", limit=4_194_304
         )
         media_type = thumbnail_media_type(body)
@@ -162,14 +163,14 @@ class SearchRoutes:
             raise HTTPException(
                 status_code=415, detail="use download for this file type"
             )
-        body, _ = await self.context.provider.bytes(
+        body, _, _ = await self.context.provider.bytes(
             f"f/{quote(sid, safe='.')}", limit=MAX_PREVIEW_BYTES
         )
         return {"kind": "text", "content": decode_preview(body)}
 
     async def download(self, ref: str, request: Request) -> Response:
         session_id = self.context.require_session(request, csrf=False)
-        sid, _, member, name, extension, path, mime, _ = self.context.validated_ref(
+        sid, _, member, name, extension, path, mime, size = self.context.validated_ref(
             ref, session_id
         )
         if member:
@@ -177,19 +178,82 @@ class SearchRoutes:
                 status_code=415, detail="archive member downloads are unavailable"
             )
         await self.context.validate_document(sid, name, extension, path)
-        body, _ = await self.context.provider.bytes(
-            f"f/{quote(sid, safe='.')}", limit=MAX_DOWNLOAD_BYTES
+        requested_range = _parse_byte_range(request.headers.get("range"), size)
+        upstream_headers = (
+            {"Range": f"bytes={requested_range[0]}-{requested_range[1]}"}
+            if requested_range is not None
+            else None
+        )
+        (
+            body,
+            upstream_response_headers,
+            upstream_status,
+        ) = await self.context.provider.bytes(
+            f"f/{quote(sid, safe='.')}",
+            limit=MAX_DOWNLOAD_BYTES,
+            request_headers=upstream_headers,
         )
         filename = _filename(name, extension)
+        response_headers = {
+            "Content-Disposition": (
+                f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+            ),
+            "Accept-Ranges": "bytes",
+        }
+        status_code = 200
+        if requested_range is not None:
+            start, end = requested_range
+            expected_content_range = f"bytes {start}-{end}/{size}"
+            if (
+                upstream_status != 206
+                or upstream_response_headers.get("Content-Range")
+                != expected_content_range
+                or len(body) != end - start + 1
+            ):
+                raise UpstreamError("sist2 returned an incompatible byte range")
+            response_headers["Content-Range"] = expected_content_range
+            status_code = 206
         return Response(
             body,
             media_type=mime or "application/octet-stream",
-            headers={
-                "Content-Disposition": (
-                    f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
-                )
-            },
+            headers=response_headers,
+            status_code=status_code,
         )
+
+
+_BYTE_RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)", re.IGNORECASE)
+
+
+def _parse_byte_range(value: str | None, size: int | None) -> tuple[int, int] | None:
+    if value is None:
+        return None
+    if len(value) > 128:
+        raise _range_not_satisfiable(size)
+    match = _BYTE_RANGE_RE.fullmatch(value.strip())
+    if match is None or size is None or size <= 0:
+        raise _range_not_satisfiable(size)
+    first_text, last_text = match.groups()
+    if not first_text and not last_text:
+        raise _range_not_satisfiable(size)
+    if first_text:
+        first = int(first_text)
+        last = min(int(last_text), size - 1) if last_text else size - 1
+        if first >= size or last < first:
+            raise _range_not_satisfiable(size)
+        return first, last
+    suffix_length = int(last_text)
+    if suffix_length <= 0:
+        raise _range_not_satisfiable(size)
+    return max(size - suffix_length, 0), size - 1
+
+
+def _range_not_satisfiable(size: int | None) -> HTTPException:
+    total = str(size) if size is not None and size >= 0 else "*"
+    return HTTPException(
+        status_code=416,
+        detail="requested byte range is not satisfiable",
+        headers={"Content-Range": f"bytes */{total}"},
+    )
 
 
 def cursor_fingerprint(body: dict[str, Any]) -> str:

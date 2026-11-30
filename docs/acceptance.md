@@ -44,6 +44,14 @@ The test did not use a mock transport.
 The run emitted one Starlette deprecation warning for its `httpx` TestClient
 bridge; no warning was suppressed.
 
+**Byte-range contract:** a separate pinned fixture at `127.0.0.1:14097` held
+one generated synthetic text file and used isolated HOME/XDG directories and
+the same fixture checks. The direct `/f/{sid}` request with
+`Range: bytes=0-8` returned HTTP 206, `Content-Range: bytes 0-8/61`, and the
+expected nine bytes. The targeted real-app contract test passed **1 test**, verifying
+forwarded normal and suffix ranges plus a local HTTP 416 for an unsatisfiable
+or multi-range request. The fixture was removed after the check.
+
 `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **28
 passed, 7 skipped**. The skips are opt-in integrations that were not enabled in
 that general run; the real HTTP and Trash checks listed above were run
@@ -214,7 +222,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A05 | Partial | Real app/upstream fixture verified index, MIME, relative path, inclusive byte-size, and Unix-second date filters. Tag/PII filtering and other path forms remain unverified. |
 | A06 | Partial | Real app/upstream fixture paged three equal-size records without loss or duplication on an unchanged index. Concurrent-index pagination remains unverified. |
 | A07 | Partial | Synthetic Chromium coverage forces a late response after cancellation and verifies no stale overwrite; Back/Forward restores query and index-filter URL state. Real sist2-backed browser navigation remains unverified. |
-| A08 | Partial | R verified file metadata, exact text preview content, original bytes, and attachment disposition through the real app and pinned fixture; the original/thumbnail contract also passed. Range requests, streaming bounds, and other content types remain unverified. |
+| A08 | Partial | R verified file metadata, exact text preview, original bytes, attachment disposition, and single byte-range responses through the real app and pinned fixture; unsatisfiable/multi-range requests return 416. Streaming memory bounds and other content types remain unverified. |
 | A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Real sist2-backed and SVG file-preview cases remain unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic unit tests reject missing token IDs and any model output that is not finite and 512-dimensional. No real checkpoint or asset parity test is available. |
