@@ -3,7 +3,7 @@
 **Status:** implementation-ready proposal, subject to the upstream compatibility gate  
 **Audience:** Codex or another autonomous software engineering agent  
 **Target:** single-user Linux desktop, local-first web application  
-**Revision:** 1.0 — November 29, 2026
+**Revision:** 1.1 — November 30, 2026
 
 ## 1. Mission and instructions to the implementation agent
 
@@ -12,6 +12,8 @@ Build `search.arpa`, a fast, beautiful, minimal personal search engine and file-
 Deliver a working repository, not another plan, a mock-only UI, or a pile of scaffolding. Work in small verified vertical slices. Investigate the exact installed upstream version before writing adapters; record evidence and pin the tested version. Never invent upstream endpoints, request fields, response fields, document identifiers, supported query semantics, or model assets. Where this specification proposes an internal API, implement that API yourself; do not confuse it with sist2's internal HTTP API.
 
 Safety is a release gate: develop and test destructive operations against synthetic files in a disposable directory, never against the owner's actual indexed files. Do not launch rescans, change configuration, install system packages, alter `/etc/hosts`, or perform operations on production data without explicit owner authorization. Do not claim a test passed unless it ran. If real upstream or graphical desktop integration cannot be exercised, report that as unverified and keep the affected feature disabled by default.
+
+Follow the existing root `AGENTS.md`, `pyproject.toml` and quality gates throughout implementation. Use feature branches, commits and the required full gate; do not replace existing rules. Apply deterministic RepoWise health, security and doc-drift checks to Python and frontend changes.
 
 Prefer the simplest working solution. Build a modular monolith, not microservices. Use sist2 as the source of truth for indexed content. Use the filesystem as the source of truth for current file existence and identity. The application owns its preferences, session state and operation journal only.
 
@@ -91,17 +93,17 @@ The browser talks only to the application's own origin; it never needs credentia
 
 | Layer | Preferred technology |
 |---|---|
-| UI | React, TypeScript, Vite |
+| UI | React, TypeScript (strict), Vite; pnpm and Biome |
 | Styling | Tailwind CSS; a small subset of shadcn/ui or accessible headless primitives; system fonts |
 | Query state | TanStack Query; URL state and local React state for selection (Zustand only if warranted) |
-| Backend | Python 3.11+ compatible with chosen dependencies, FastAPI, Pydantic, HTTPX, Uvicorn |
+| Backend | Python 3.13+, uv, FastAPI, Pydantic, HTTPX, Uvicorn; existing Ruff and strict mypy settings |
 | App persistence | Python sqlite3, migrations, one app-owned database |
 | Trash | GIO or Send2Trash, selected after testing on target Linux; never fall back to unlink |
 | Optional CLIP inference | exact upstream model via ONNX Runtime Web or native ONNX Runtime, selected at Gate 2 |
 | Tests | pytest, HTTPX mock transport, Vitest, Testing Library, Playwright |
 | Deployment | native `systemd --user`, local static frontend, XDG config/state/cache dirs |
 
-Use lockfiles and reproducible builds. Avoid an extra runtime Node process in production, Redis, PostgreSQL, Elasticsearch provisioning, Celery, Docker for the new app by default, and external CDN assets. Python/React are suggested choices; a change requires a documented reason. Keep the app lightweight when idle.
+Keep the root `pyproject.toml`, `uv_build` and `src/search_arpa` package; use the existing `tests/` tree. Commit `uv.lock` and `frontend/pnpm-lock.yaml`, pin Node/pnpm and frontend tooling, and use frozen installations in CI. Use lockfiles and reproducible builds. Avoid an extra runtime Node process in production, Redis, PostgreSQL, Elasticsearch provisioning, Celery, Docker for the new app by default, and external CDN assets. Python/React are suggested choices; a change requires a documented reason. Keep the app lightweight when idle.
 
 ## 5. UX and visual design — a search engine, not a dashboard
 
@@ -334,23 +336,23 @@ Validate configuration strictly and report missing/inaccessible roots or duplica
 search.arpa/
   AGENTS.md
   README.md
-  IMPLEMENTATION_SPEC.md
+  pyproject.toml              # existing uv project and quality configuration
+  uv.lock
   LICENSE                     # proposed MIT for independent code; review reuse
-  backend/
-    pyproject.toml
-    app/
-      main.py                 # app factory, lifespan, SPA fallback
-      config.py
-      schemas.py
-      api/                    # health, search, media, actions, operations
-      providers/              # base protocol, sist2 adapter
-      services/               # media, path resolver, trash, refresh, journal
-      security/               # session, CSRF, origin validation, tokens
-      models/                 # query encoder only if server-side chosen
-      migrations/
-    tests/
+  src/search_arpa/            # existing Python package
+    main.py                   # app factory, lifespan, SPA fallback
+    config.py
+    schemas.py
+    api/                      # health, search, media, actions, operations
+    providers/                # sist2 adapter
+    services/                 # media, path resolver, trash, refresh, journal
+    security/                 # session, CSRF, origin validation, tokens
+    migrations/
   frontend/
-    package.json
+    package.json              # pnpm scripts and pinned tooling
+    pnpm-lock.yaml
+    biome.json
+    tsconfig.json
     src/
       routes/                 # home, search, settings
       features/               # search, filters, gallery, selection, preview
@@ -366,6 +368,7 @@ search.arpa/
     fixtures/                 # synthetic and licensed only
     integration/
   docs/
+    IMPLEMENTATION_SPEC.md
     upstream-contract.md
     architecture.md
     security.md
@@ -374,7 +377,7 @@ search.arpa/
     limitations.md
 ```
 
-Do not create empty abstractions or unnecessary files merely to match this tree. `AGENTS.md` should contain build/test commands, architectural boundaries, compatibility rules and the prohibition on production file mutations. Pin upstream contract fixtures and lock dependencies. Choose an independent-code license with the owner and review third-party obligations before release; do not imply that a process boundary automatically resolves all licensing questions.
+Do not create empty abstractions or unnecessary files merely to match this tree. Preserve and extend existing `AGENTS.md` rules; it should also contain build/test commands, architectural boundaries, compatibility rules and the prohibition on production file mutations. Pin upstream contract fixtures and lock dependencies. Choose an independent-code license with the owner and review third-party obligations before release; do not imply that a process boundary automatically resolves all licensing questions.
 
 ## 13. Test strategy and release acceptance
 
@@ -413,7 +416,7 @@ Use three layers: pure unit tests with fake provider/Trash, adapter contract tes
 | A29 | User-service start, stop, restart | App available on loopback; state persists; existing sist2 unaffected |
 | A30 | File operation support unavailable (headless/mount) | Disabled or safe failure; no fallback to deletion |
 
-For each case record command, fixture, actual result, and whether real or mocked. Add regression tests for all discovered bugs. CI runs lint, formatting, typing, unit and browser tests, plus real sist2 contract tests when a pinned fixture is available. A separate Linux integration job may test actual Trash in a dedicated isolated environment. Never mark skipped integration tests as passed.
+For each case record command, fixture, actual result, and whether real or mocked. Add regression tests for all discovered bugs. The existing fast gate and CI run Python checks plus frontend Biome and TypeScript checks; extend both when frontend tests and builds are introduced. Add browser tests and real sist2 contract tests to CI when their fixtures are available. Run the existing deterministic RepoWise health, security and doc-drift gates on the complete change, including frontend files; do not use model-backed commands as gates. A separate Linux integration job may test actual Trash in a dedicated isolated environment. Never mark skipped integration tests as passed.
 
 ## 14. Performance and operational goals
 
@@ -439,7 +442,7 @@ Publish actual measurements in `docs/benchmarks.md`: hardware, OS, versions, bac
 
 ### M1 — Read-only vertical slice
 
-- Set up app factory, configuration, session/security middleware, HTTP adapter and frontend build.
+- Set up app factory, configuration, session/security middleware, login secret bootstrap, HTTP adapter and frontend build. Decide and document how built frontend assets are included in the uv-built installation; verify a clean installation serves them without a production Node process.
 - Implement homepage, result list, filters, cursor pagination, metadata and safe media routes.
 - Connect UI to real backend, not mock data. Add error and compatibility states and tests.
 - **Exit:** A01–A09 and relevant security tests pass in the actual fixture; owner can search through the minimal UI.
@@ -448,18 +451,18 @@ Publish actual measurements in `docs/benchmarks.md`: hardware, OS, versions, bac
 
 - Validate exact encoder/tokenizer and local assets against original UI; choose one runtime.
 - Add image grid, preview, keyboard interactions, model capability gating and PII tag filters.
-- **Exit:** A10–A13, A27 as applicable; lexical search still works with optional capabilities absent. Record any unmet semantic acceptance explicitly.
+- **Exit:** A10–A12, A27 as applicable; lexical search still works with optional capabilities absent. Record any unmet semantic acceptance explicitly.
 
 ### M3 — Safe file actions
 
-- Implement read/write mapping validation, identity tokens, eligibility, two-stage Trash and persistent operation journal.
+- Implement read/write mapping validation, identity tokens, eligibility, two-stage Trash, persistent operation journal, crash recovery and stale-result suppression before enabling Trash.
 - Add selection state, confirmation, partial outcome display, operation polling and OS Trash recovery instructions.
 - Test with fake Trash first; only then run actual Trash on isolated synthetic files.
-- **Exit:** A14–A22, A25, A30 pass, including real isolated Linux Trash. If not, leave mutations off. No permanent-delete code path.
+- **Exit:** A13–A22, A25, A30 pass, including real isolated Linux Trash. If not, leave mutations off. No permanent-delete code path.
 
 ### M4 — Reconciliation and deployment
 
-- Implement stale suppression, recovery and manual reconcile/refresh controls. Add automated refresh only if verified and explicitly configured.
+- Extend reconciliation and add manual reconcile/refresh controls; retain M3 stale suppression and crash recovery. Add automated refresh only if verified and explicitly configured.
 - Provide config, native systemd user service, doctor CLI, setup/teardown and login bootstrap docs.
 - **Exit:** A23–A29 pass or remaining environment-specific failures clearly disclosed with safe defaults.
 

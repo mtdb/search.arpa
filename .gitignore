@@ -19,3 +19,11 @@ __pycache__/
 *.egg-info/
 *.py[cod]
 htmlcov/
+
+# Frontend dependencies and generated artifacts
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo

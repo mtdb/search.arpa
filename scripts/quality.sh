@@ -16,7 +16,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/quality.sh [--fast|--full] [--base REF]
 
-  --fast   Ruff check, Ruff format, mypy and pytest (default).
+  --fast   Ruff, mypy, pytest, Biome and TypeScript (default).
   --full   Also run Repowise health, security and doc-drift gates
            against REF...HEAD, plus an informational change-risk score.
 
@@ -153,6 +153,8 @@ run_text ruff-check uv run ruff check .
 run_text ruff-format uv run ruff format --check .
 run_text mypy uv run mypy
 run_text pytest uv run pytest
+run_text biome pnpm --dir frontend run check
+run_text typescript pnpm --dir frontend run typecheck
 
 if [[ $MODE == full ]]; then
   if ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then

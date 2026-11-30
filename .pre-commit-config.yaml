@@ -25,6 +25,12 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+      - id: frontend-biome
+        name: frontend Biome
+        entry: pnpm --dir frontend run check
+        language: system
+        files: ^frontend/
+        pass_filenames: false
       - id: repowise-security
         name: repowise security
         entry: repowise security check --staged --fail-on high
