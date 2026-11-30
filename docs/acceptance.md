@@ -67,13 +67,22 @@ app captured and visually checked the search results and image gallery, then
 removed its temporary test and screenshots. The generated JPEG and OCR PNG
 displayed, and CLIP visual search was disabled because `/i` reported no models.
 
-The synthetic Chromium test
+The synthetic Chromium navigation test
 `SEARCH_ARPA_APP_URL=http://127.0.0.1:18782 pnpm --dir frontend exec playwright test tests/e2e/search-navigation-mock.spec.ts`
 passed **2 tests**. Its delayed search transport deliberately ignores abort so
 the older response completes after the newer one; it confirmed the old result
 does not replace the current result. The second test checked Back/Forward
 restores the query and selected index filter. These are frontend state tests
 with synthetic API responses, not real sist2-backed browser tests.
+
+The mock-only Chromium selection test also verifies that changing from All to
+Documents clears the selected page and that the new result page has no selected
+checkboxes. The real-app fixture run still covers shift-range selection; these
+combined checks do not yet establish every selection reset path against a real
+sist2-backed browser.
+The targeted command
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:18783 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts`
+passed **1 test** after adding this mode-reset assertion.
 
 The expanded synthetic corpus was also tested in Chromium against the real app.
 Three read-only tests passed for keyboard search, the image gallery, the disabled
@@ -210,7 +219,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic unit tests reject missing token IDs and any model output that is not finite and 512-dimensional. No real checkpoint or asset parity test is available. |
 | A12 | Not verified | No PII plugin fixture or present/absent PII-tag coverage. |
-| A13 | Partial | Real-app Chromium shift-selected the 10 synthetic results on the current page. Select-page, deselect and mode-reset coverage remains incomplete. |
+| A13 | Partial | Real-app Chromium shift-selected 10 synthetic results. Mock-only Chromium covers select-page, deselect and resetting selection on an All-to-Documents mode change. Other filter/sort reset paths and real-app select-page/mode coverage remain incomplete. |
 | A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
 | A16 | Partial | Synthetic path/API checks cover changed or unsafe targets and per-item outcomes; missing, inaccessible, and read-only real files were not exercised end to end. |

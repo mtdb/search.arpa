@@ -153,6 +153,20 @@ async function verifySelectAndClear(page: Page) {
     .getByRole("button", { name: "Select eligible files on this page" })
     .click();
   await expect(page.getByLabel("Selected files")).toContainText("3 selected");
+
+  await page.getByRole("button", { name: "Documents", exact: true }).click();
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await expect(checkboxes).toHaveCount(3);
+  for (let index = 0; index < 3; index += 1) {
+    await expect(checkboxes.nth(index)).not.toBeChecked();
+  }
+
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(checkboxes).toHaveCount(3);
+  await page
+    .getByRole("button", { name: "Select eligible files on this page" })
+    .click();
+  await expect(page.getByLabel("Selected files")).toContainText("3 selected");
   await page.getByRole("button", { name: "Deselect all" }).click();
   await expect(page.getByLabel("Selected files")).toHaveCount(0);
   for (let index = 0; index < 3; index += 1) {
