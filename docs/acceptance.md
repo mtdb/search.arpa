@@ -31,6 +31,21 @@ passed **6 tests**. This verified search/highlighting, composite IDs, original
 and thumbnail routes, synthetic Trash target metadata, OCR text search, and
 the SQLite `/status` failure behavior.
 
+**Empty-query and direct-search navigation — 2026-11-30:** a fresh two-file
+synthetic fixture used the pinned 4.1.2 digest above, isolated HOME/XDG/index
+directories, and loopback ports 14141/14142. Docker inspection and `/i`
+verified the exact image, single marked corpus mount, compatible SQLite index,
+and endpoint before the test. The normal app had no filesystem mappings and
+reported Trash disabled. Chromium confirmed that neither the home page nor a
+direct `/search?q=` load renders corpus items, whitespace submit makes no
+`/api/search` request, and a direct empty-query API request returns 422. This
+run exposed and fixed a production routing defect: direct `/search` loads had
+returned 404 instead of the app shell. A synthetic static-shell unit test now
+covers that route. The generated corpus remained unchanged; the app, container
+and marked temporary roots were removed. Command:
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:14142 SEARCH_ARPA_TEST_SECRET_FILE=/tmp/search-arpa-a01-empty-app-20261130/state/search.arpa/bootstrap-secret pnpm --dir frontend exec playwright test tests/e2e/search.spec.ts --grep 'does not search or reveal the corpus'`
+— **1 passed**.
+
 **Expanded search contract:** a second fresh fixture on `127.0.0.1:14092` used
 the same pinned image and isolation checks, plus a nested synthetic record,
 controlled mtimes, accented/quoted text, and three equal-size records.
@@ -473,7 +488,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 
 | ID | Status | Evidence and remaining scope |
 |---|---|---|
-| A01 | Partial | R verified real `/i` and search; W verified the installed wheel's homepage and assets. Empty-state/capability behavior was not exhaustively browser-tested. |
+| A01 | Partial | R verified real `/i` and search; W verified the installed wheel's homepage and assets. Chromium verified empty queries do not request or reveal corpus results and direct `/search` loads the app shell. Other empty/error/capability states remain incompletely browser-tested. |
 | A02 | Partial | R found synthetic content and filename terms; real app browser search previously passed. Snippet matching is verified only for the fixture phrase. |
 | A03 | Pass for tested fixture | The pinned sist2 `4.1.2` SQLite fixture scanned a generated PNG with `--ocr-images --ocr-lang eng`; real `/fts/search` found its synthetic OCR word `orange` with `searchInPath: false` (covered by both recorded real contract runs). PDF OCR remains unverified. |
 | A04 | Partial | Pinned-fixture tests verified `café`, `résumé`, embedded quotes, comma and hyphen punctuation, and an unterminated quote returning no hits through the real app adapter. Other query syntax combinations remain unverified. |

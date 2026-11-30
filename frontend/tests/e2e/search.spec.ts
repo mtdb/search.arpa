@@ -171,6 +171,48 @@ test("searches the synthetic text fixture with keyboard input", async ({
   expect(errors).toEqual([]);
 });
 
+test("does not search or reveal the corpus for empty queries", async ({
+  page,
+}) => {
+  const searchRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/search") {
+      searchRequests.push(request.postData() ?? "");
+    }
+  });
+
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await expect(page.locator(".result-row, .image-tile")).toHaveCount(0);
+
+  const sessionResponse = await page.request.get(`${appUrl}/api/session`);
+  const session = (await sessionResponse.json()) as {
+    csrf_token: string;
+  };
+  const emptyRequest = await page.request.post(`${appUrl}/api/search`, {
+    data: { query: "" },
+    headers: {
+      Origin: appUrl,
+      "X-CSRF-Token": session.csrf_token,
+    },
+  });
+  expect(emptyRequest.status()).toBe(422);
+
+  await search.fill("   ");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator(".result-row, .image-tile")).toHaveCount(0);
+  expect(searchRequests).toEqual([]);
+
+  await page.goto("/search?q=");
+  await expect(search).toHaveValue("");
+  await expect(page.locator(".result-row, .image-tile")).toHaveCount(0);
+  expect(searchRequests).toEqual([]);
+});
+
 test("restores real sist2 query and index-filter results with browser history", async ({
   page,
 }) => {

@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.staticfiles import StaticFiles
 
@@ -159,10 +159,21 @@ async def _upstream_error(_: Request, error: Exception) -> JSONResponse:
     )
 
 
-def _mount_frontend(app: FastAPI) -> None:
-    dist = Path(__file__).resolve().parent / "static"
-    if dist.is_dir():
-        app.mount("/", StaticFiles(directory=dist, html=True), name="frontend")
+def _mount_frontend(app: FastAPI, dist: Path | None = None) -> None:
+    static_dir = dist or Path(__file__).resolve().parent / "static"
+    if static_dir.is_dir():
+
+        async def search_page() -> HTMLResponse:
+            html = (static_dir / "index.html").read_text(encoding="utf-8")
+            return HTMLResponse(html)
+
+        app.add_api_route(
+            "/search",
+            search_page,
+            methods=["GET"],
+            include_in_schema=False,
+        )
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")
         return
 
     async def frontend_not_built() -> JSONResponse:
