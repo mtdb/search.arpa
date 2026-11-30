@@ -203,7 +203,12 @@ with `sortAsc: false` when a text embedding is present. This is a public source
 observation from
 [`Sist2SqliteQuery.js`](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e82a6825a8dd353271/sist2-vue/src/Sist2SqliteQuery.js),
 not a tested vector request: the isolated fixture had no model or indexed
-vectors. Search.arpa does not yet send this request or enable Visual mode.
+vectors. Search.arpa's adapter now builds those exact upstream fields from its
+normalized synthetic `visual` query, but the authenticated route returns 503
+before any upstream request until compatibility is verified. A synthetic unit
+test checks the body mapping, and a synthetic API test verifies the refusal
+does not reach the transport. This is not a real vector request or integration
+test; Visual mode remains disabled.
 
 ### Sort direction and modified-time metadata
 

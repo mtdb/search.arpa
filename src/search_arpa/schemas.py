@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing import Annotated
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 
 class StrictModel(BaseModel):
@@ -47,9 +56,18 @@ class SearchFilters(StrictModel):
         return self
 
 
+class VisualQuery(StrictModel):
+    model_id: StrictInt = Field(ge=0)
+    embedding: list[Annotated[float, Field(allow_inf_nan=False)]] = Field(
+        min_length=512,
+        max_length=512,
+    )
+
+
 class SearchRequest(StrictModel):
     query: str = Field(min_length=1, max_length=256)
     filters: SearchFilters = Field(default_factory=SearchFilters)
+    visual: VisualQuery | None = None
     sort: str = "relevance"
     page_size: int = Field(default=30, ge=1, le=100)
     cursor: str | None = Field(default=None, max_length=2048)
@@ -67,6 +85,12 @@ class SearchRequest(StrictModel):
         if sort not in {"relevance", "name", "modified", "size"}:
             raise ValueError("unsupported sort order")
         return sort
+
+    @model_validator(mode="after")
+    def check_visual_sort(self) -> SearchRequest:
+        if self.visual is not None and self.sort != "relevance":
+            raise ValueError("visual queries do not accept a lexical sort")
+        return self
 
 
 class TrashPrepareRequest(StrictModel):

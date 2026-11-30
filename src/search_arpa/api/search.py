@@ -62,6 +62,13 @@ class SearchRoutes:
     async def search(self, request: Request, data: SearchRequest) -> dict[str, Any]:
         self.context.check_origin(request)
         session_id = self.context.require_session(request)
+        if data.visual is not None:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "visual search is disabled until model compatibility is verified"
+                ),
+            )
         info = await self.context.compatible_info()
         fingerprint = cursor_fingerprint(data.model_dump())
         upstream = build_search_body(
@@ -355,7 +362,12 @@ def build_search_body(
         "highlight": True,
         "highlightContextSize": 100,
     }
-    if data.sort == "name":
+    if data.visual is not None:
+        body["model"] = data.visual.model_id
+        body["embedding"] = data.visual.embedding
+        body["sort"] = "embedding"
+        body["sortAsc"] = False
+    elif data.sort == "name":
         body["sortAsc"] = True
     elif data.sort in {"modified", "size"}:
         body["sortAsc"] = False

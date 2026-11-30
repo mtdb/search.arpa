@@ -24,6 +24,7 @@ from fastapi import FastAPI, Request
 
 from search_arpa import main as search_arpa_main
 from search_arpa.api import trash as trash_api
+from search_arpa.api.search import build_search_body
 from search_arpa.api.session import SessionRoutes
 from search_arpa.config import (
     AppConfig,
@@ -35,6 +36,7 @@ from search_arpa.config import (
 )
 from search_arpa.journal import JournalItem, TrashJournal
 from search_arpa.main import create_app
+from search_arpa.schemas import SearchRequest
 from search_arpa.trash import map_regular_file, send_to_desktop_trash
 
 APP_ORIGIN = "http://127.0.0.1:18765"
@@ -344,6 +346,65 @@ def test_capabilities_discover_models_without_exposing_urls_or_enabling_search()
         ]
         assert body["features"]["visual_search"] is False
         assert "url" not in str(body["models"])
+
+    run_api(app, scenario)
+
+
+def test_visual_search_body_matches_pinned_upstream_query_shape() -> None:
+    embedding = [0.125] * 512
+    data = SearchRequest.model_validate(
+        {
+            "query": "synthetic beach",
+            "filters": {"index_ids": [INDEX_ID], "mime_types": ["image/jpeg"]},
+            "visual": {"model_id": 3, "embedding": embedding},
+        }
+    )
+
+    body = build_search_body(
+        data,
+        fingerprint="synthetic-fingerprint",
+        session_id="synthetic-session",
+        key=BOOTSTRAP_SECRET,
+    )
+
+    assert body["model"] == 3
+    assert body["embedding"] == embedding
+    assert body["sort"] == "embedding"
+    assert body["sortAsc"] is False
+    assert body["indexIds"] == [INDEX_ID]
+    assert body["mimeTypes"] == ["image/jpeg"]
+
+
+def test_visual_search_is_refused_until_compatibility_is_verified() -> None:
+    transport, upstream_requests = synthetic_transport(
+        models=[
+            {
+                "id": 3,
+                "name": "Synthetic CLIP",
+                "url": "https://fixture.invalid/synthetic.onnx",
+                "size": 512,
+            }
+        ]
+    )
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        response = await client.post(
+            "/api/search",
+            json={
+                "query": "synthetic beach",
+                "visual": {"model_id": 3, "embedding": [0.125] * 512},
+            },
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert response.status_code == 503
+        assert "compatibility is verified" in response.json()["detail"]
+        assert upstream_requests == []
 
     run_api(app, scenario)
 
