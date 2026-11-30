@@ -31,6 +31,10 @@ unmet.
   mocked inference session's 512-value output. The adapter is not connected to
   the app's search flow or validated against compatible sist2 model assets;
   numerical parity and end-to-end semantic search are unverified.
+  A separate Chromium smoke test executes the actual ONNX Runtime WASM backend
+  with a generated synthetic constant-output graph while external origins are
+  blocked. It verifies runtime loading and a 512-value result only; the graph
+  is not CLIP and does not verify model compatibility or ranking.
   Upstream's CLIP user-script points to `ViT-B/32`, but it reads and writes
   sist2 index data directly, so it was not run under the database-isolation
   requirement. The upstream OpenAI model card advises against constrained

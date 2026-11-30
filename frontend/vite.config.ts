@@ -3,6 +3,9 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
+  optimizeDeps: {
+    include: ["onnxruntime-web/wasm"],
+  },
   build: {
     outDir: "../src/search_arpa/static",
     emptyOutDir: true,

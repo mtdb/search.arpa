@@ -80,6 +80,18 @@ real-sist2 browser coverage; the adapter's path/size/date semantics separately
 passed against the pinned disposable fixture as recorded above. The narrow
 viewport screenshot showing the complete filter panel was visually inspected
 and removed.
+
+**Offline inference runtime smoke:** Chromium loaded the production inference
+module through Vite, generated a constant-output ONNX graph and a synthetic BPE
+tokenizer in the test process, then executed the graph with the actual
+`onnxruntime-web` WASM backend. The app session route was synthetic and the
+browser aborted every request whose origin was not the dedicated Vite origin.
+The test returned the expected 512-value output. Command:
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:18781 pnpm --dir frontend exec playwright test tests/e2e/clip-inference-offline.spec.ts`
+— **1 passed**. This exercises local runtime wiring only: the graph is not
+CLIP, no checkpoint/tokenizer asset was loaded, and it proves neither sist2
+vector compatibility nor semantic ranking. The test was also included in the
+11-test synthetic browser suite above.
 The run emitted one Starlette deprecation warning for its `httpx` TestClient
 bridge; no warning was suppressed.
 
@@ -396,7 +408,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A24 | Pass for tested fixture with refresh caveat | The pinned fixture's real app test moved the marked file to private GIO Trash, reconciled its 404, recreated the same path, then repeated the documented `scan --incremental`, `sqlite-index --rebuild`, and restart sequence after the first cycle returned no result. Search.arpa then returned the recreated file; the original remained in private Trash and reconciliation was clear. One refresh cycle did not surface it in this fixture, so operators must verify search results and repeat refresh when needed. |
 | A25 | Partial | `scripts/test_security_browser_fixture.sh` starts the real FastAPI app and a separate synthetic attacker origin on dedicated loopback ports (default 18767/18768; override with `SEARCH_ARPA_SECURITY_APP_PORT` and `SEARCH_ARPA_SECURITY_ATTACKER_PORT`), after verifying both are free and both fixture markers, zero filesystem mappings, `httpx.MockTransport`, and isolated HOME/XDG directories. Chromium verified bad Host and unlisted Host port, ignored spoofed `Forwarded`/`X-Forwarded-*` headers when the actual Host is allowed, no permissive CORS header, unauthenticated media, missing CSRF, wrong Origin, a rejected cross-origin preflight, and a browser-blocked cross-origin JSON fetch. A real cross-origin form logout returned 403 and the authenticated session remained. The expanded run completed with `1 passed` on ports 18777/18778. Synthetic API tests prove rejected writes do not reach the upstream transport. Other browser-origin and Host cases remain. |
 | A26 | Partial | The pinned fixture verified SQLite `/status` returns 500 and the adapter refuses redirects. Synthetic MockTransport tests cover 500 sanitization, redirects, timeout, connection failure, malformed JSON, incompatible object/list schemas, and the rule that only document 404 means absent. The failure matrix has not been repeated against the real fixture. |
-| A27 | Not verified | No outbound-network-blocked installed-model inference test; no model is installed. |
+| A27 | Partial | Chromium blocked every origin except the isolated Vite app and executed a generated synthetic ONNX graph with the real `onnxruntime-web` WASM runtime; the local session route was mocked. This verifies offline runtime wiring, not the required installed CLIP model. No model is installed, and semantic inference remains unverified. |
 | A28 | Partial | Mock-only Chromium at 375px verifies the expanded path/size/date filter panel renders without horizontal overflow; the screenshot was visually inspected and removed. Keyboard tests verify preview and Trash review dialogs trap Tab/Shift+Tab, close on Escape, and return focus to their trigger. The synthetic keyboard flow also selects a result with Space, opens its preview with Enter, and cancels the Trash review with Escape without sending a commit request. Chromium checks WCAG AA contrast for result titles, metadata, and the footer. Existing Chromium coverage exercises keyboard search, gallery controls, shift selection, and the status panel. Full palette and screen-reader review remain. |
 | A29 | Pass for isolated systemd user fixture | The example unit was installed/enabled in a private temporary systemd user manager, served health on loopback, survived service restart with its synthetic secret unchanged, stopped cleanly, and auto-started after the private manager restarted. The test used a dummy unreachable upstream and made no sist2 requests. It did not modify or verify the host's actual user manager at login. |
 | A30 | Partial | Trash stays disabled in normal app runs. GIO rejected the sandbox's internal `/tmp` mount; no permanent-delete fallback exists. Other headless/mount conditions remain untested. |

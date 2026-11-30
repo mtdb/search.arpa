@@ -268,6 +268,13 @@ upstream usage docs](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933f
 [CLIP inference class](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e82a6825a8dd353271/sist2-vue/src/ml/CLIPTransformerModel.js),
 and [query UI](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e82a6825a8dd353271/sist2-vue/src/components/EmbeddingsSearchBar.vue).
 
+A browser test generated a constant-output ONNX graph and loaded the inference
+module from Vite, where `onnxruntime-web` executed it through WASM. Playwright
+blocked every non-app origin and supplied only the synthetic session response.
+The test returned 512 values, but the graph is not CLIP and no sist2 endpoint
+was queried. It verifies local runtime wiring only; it is not an upstream
+integration or a substitute for a compatible installed model.
+
 Comparing the independent TypeScript byte encoder with OpenAI CLIP's published
 `bytes_to_unicode` implementation found that the visible byte range
 `¡`–`¬` contains 12 code points, not 15. The implementation now maps byte
