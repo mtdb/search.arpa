@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import httpx
 import uvicorn
 from fastapi.responses import JSONResponse
@@ -9,7 +11,7 @@ from fastapi.responses import JSONResponse
 from search_arpa.config import AppConfig, ServerConfig, Sist2Config
 from search_arpa.main import create_app
 
-APP_PORT = 18767
+APP_PORT = int(os.environ.get("SEARCH_ARPA_SECURITY_APP_PORT", "18767"))
 APP_ORIGIN = f"http://127.0.0.1:{APP_PORT}"
 UPSTREAM_ORIGIN = "http://127.0.0.1:14091"
 BOOTSTRAP_SECRET = b"synthetic-browser-security-test-secret"

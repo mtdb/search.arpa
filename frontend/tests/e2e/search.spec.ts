@@ -47,6 +47,13 @@ test("rejects Host, media, CSRF, and Origin attacks over real HTTP", async ({
   expect(badHost.status()).toBe(403);
   expect(badHost.headers()["cache-control"]).toBe("no-store");
 
+  const unlistedLoopbackPort = new URL(appUrl);
+  unlistedLoopbackPort.port = String(Number(unlistedLoopbackPort.port) + 1);
+  const badPort = await page.request.get(`${appUrl}/api/session`, {
+    headers: { Host: unlistedLoopbackPort.host },
+  });
+  expect(badPort.status()).toBe(403);
+
   const unauthenticatedMedia = await page.request.get(
     `${appUrl}/api/files/not-a-reference/preview`,
   );
@@ -63,6 +70,19 @@ test("rejects Host, media, CSRF, and Origin attacks over real HTTP", async ({
   };
   expect(typeof session.csrf_token).toBe("string");
 
+  const spoofedForwardedHost = await page.request.get(`${appUrl}/api/session`, {
+    headers: {
+      "X-Forwarded-Host": "attacker.invalid",
+      "X-Forwarded-Proto": "https",
+      Forwarded: 'host="attacker.invalid";proto=https',
+    },
+  });
+  expect(spoofedForwardedHost.status()).toBe(200);
+  expect(spoofedForwardedHost.headers()["access-control-allow-origin"]).toBe(
+    undefined,
+  );
+  expect((await spoofedForwardedHost.json()).authenticated).toBe(true);
+
   const missingCsrf = await page.request.post(`${appUrl}/api/search`, {
     data: { query: "synthetic" },
     headers: { Origin: appUrl },
@@ -78,6 +98,17 @@ test("rejects Host, media, CSRF, and Origin attacks over real HTTP", async ({
   });
   expect(wrongOrigin.status()).toBe(403);
 
+  const preflight = await page.request.fetch(`${appUrl}/api/logout`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: "http://127.0.0.1:18768",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type,x-csrf-token",
+    },
+  });
+  expect(preflight.status()).toBe(405);
+  expect(preflight.headers()["access-control-allow-origin"]).toBe(undefined);
+
   expect(attackerUrl).toBeTruthy();
   expect(new URL(attackerUrl ?? appUrl).origin).not.toBe(appUrl);
   const attackerFixture = await page.request.get(
@@ -91,6 +122,22 @@ test("rejects Host, media, CSRF, and Origin attacks over real HTTP", async ({
   await expect(page.locator("body")).toContainText(
     "request origin is not allowed",
   );
+
+  await page.goto(attackerUrl ?? appUrl);
+  const crossOriginFetch = await page.evaluate(async (target) => {
+    try {
+      await fetch(`${target}/api/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      return "request unexpectedly succeeded";
+    } catch {
+      return "blocked by browser CORS policy";
+    }
+  }, appUrl);
+  expect(crossOriginFetch).toBe("blocked by browser CORS policy");
 
   const sessionAfterAttack = await page.request.get(`${appUrl}/api/session`);
   expect(sessionAfterAttack.status()).toBe(200);

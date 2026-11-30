@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-ATTACKER_PORT = 18768
+ATTACKER_PORT = int(os.environ.get("SEARCH_ARPA_SECURITY_ATTACKER_PORT", "18768"))
 APP_ORIGIN = os.environ.get("SEARCH_ARPA_APP_URL", "http://127.0.0.1:18767")
 
 

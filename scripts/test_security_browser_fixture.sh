@@ -7,8 +7,8 @@ ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
 }
 cd "$ROOT" || exit 2
 
-APP_PORT=18767
-ATTACKER_PORT=18768
+APP_PORT=${SEARCH_ARPA_SECURITY_APP_PORT:-18767}
+ATTACKER_PORT=${SEARCH_ARPA_SECURITY_ATTACKER_PORT:-18768}
 APP_ORIGIN="http://127.0.0.1:$APP_PORT"
 ATTACKER_ORIGIN="http://127.0.0.1:$ATTACKER_PORT"
 FIXTURE_ROOT=$(mktemp -d /tmp/search-arpa-security-e2e.XXXXXX)
@@ -35,6 +35,7 @@ import sys
 for port in map(int, sys.argv[1:]):
     sock = socket.socket()
     try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", port))
     except OSError as error:
         print(f"security fixture: dedicated port {port} is unavailable: {error}", file=sys.stderr)
@@ -59,6 +60,8 @@ export XDG_STATE_HOME="$FIXTURE_ROOT/state"
 export XDG_DATA_HOME="$FIXTURE_ROOT/data"
 export SEARCH_ARPA_APP_URL=$APP_ORIGIN
 export SEARCH_ARPA_ATTACKER_URL=$ATTACKER_ORIGIN
+export SEARCH_ARPA_SECURITY_APP_PORT=$APP_PORT
+export SEARCH_ARPA_SECURITY_ATTACKER_PORT=$ATTACKER_PORT
 export SEARCH_ARPA_TEST_SECRET_FILE="$FIXTURE_ROOT/secret"
 export UV_CACHE_DIR=${SEARCH_ARPA_UV_CACHE_DIR:-/tmp/search-arpa-uv-cache}
 
