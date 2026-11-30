@@ -115,6 +115,11 @@ export function AuthenticatedApp({
           selectedIndex={search.selectedIndex}
           selectedMime={search.selectedMime}
           selectedTags={search.selectedTags}
+          selectedPath={search.selectedPath}
+          selectedSizeMin={search.selectedSizeMin}
+          selectedSizeMax={search.selectedSizeMax}
+          selectedDateMin={search.selectedDateMin}
+          selectedDateMax={search.selectedDateMax}
           inputRef={setInputRef}
           onQueryChange={setQuery}
           onSubmit={(event) => {
@@ -135,7 +140,37 @@ export function AuthenticatedApp({
             search.setSelectedTags(value);
             selection.clearSelection();
           }}
-          onClearSelection={selection.clearSelection}
+          onSelectedPath={(value) => {
+            search.setSelectedPath(value);
+            selection.clearSelection();
+          }}
+          onSelectedSizeMin={(value) => {
+            search.setSelectedSizeMin(value);
+            selection.clearSelection();
+          }}
+          onSelectedSizeMax={(value) => {
+            search.setSelectedSizeMax(value);
+            selection.clearSelection();
+          }}
+          onSelectedDateMin={(value) => {
+            search.setSelectedDateMin(value);
+            selection.clearSelection();
+          }}
+          onSelectedDateMax={(value) => {
+            search.setSelectedDateMax(value);
+            selection.clearSelection();
+          }}
+          onClearFilters={() => {
+            search.setSelectedIndex("");
+            search.setSelectedMime("");
+            search.setSelectedTags([]);
+            search.setSelectedPath("");
+            search.setSelectedSizeMin("");
+            search.setSelectedSizeMax("");
+            search.setSelectedDateMin("");
+            search.setSelectedDateMax("");
+            selection.clearSelection();
+          }}
           onApplyFilters={() => {
             selection.clearSelection();
             search.launchSearch(view);

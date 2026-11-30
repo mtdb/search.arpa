@@ -12,6 +12,11 @@ interface SearchControlsProps {
   selectedIndex: string;
   selectedMime: string;
   selectedTags: string[];
+  selectedPath: string;
+  selectedSizeMin: string;
+  selectedSizeMax: string;
+  selectedDateMin: string;
+  selectedDateMax: string;
   inputRef: RefCallback<HTMLInputElement>;
   onQueryChange: (value: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -20,7 +25,12 @@ interface SearchControlsProps {
   onSelectedIndex: (value: string) => void;
   onSelectedMime: (value: string) => void;
   onSelectedTags: (value: string[]) => void;
-  onClearSelection: () => void;
+  onSelectedPath: (value: string) => void;
+  onSelectedSizeMin: (value: string) => void;
+  onSelectedSizeMax: (value: string) => void;
+  onSelectedDateMin: (value: string) => void;
+  onSelectedDateMax: (value: string) => void;
+  onClearFilters: () => void;
   onApplyFilters: () => void;
 }
 
@@ -71,10 +81,20 @@ export function SearchControls(props: SearchControlsProps) {
               selectedIndex={props.selectedIndex}
               selectedMime={props.selectedMime}
               selectedTags={props.selectedTags}
+              selectedPath={props.selectedPath}
+              selectedSizeMin={props.selectedSizeMin}
+              selectedSizeMax={props.selectedSizeMax}
+              selectedDateMin={props.selectedDateMin}
+              selectedDateMax={props.selectedDateMax}
               onSelectedIndex={props.onSelectedIndex}
               onSelectedMime={props.onSelectedMime}
               onSelectedTags={props.onSelectedTags}
-              onClear={props.onClearSelection}
+              onSelectedPath={props.onSelectedPath}
+              onSelectedSizeMin={props.onSelectedSizeMin}
+              onSelectedSizeMax={props.onSelectedSizeMax}
+              onSelectedDateMin={props.onSelectedDateMin}
+              onSelectedDateMax={props.onSelectedDateMax}
+              onClear={props.onClearFilters}
               onApply={props.onApplyFilters}
             />
           )}
@@ -165,14 +185,35 @@ interface FiltersPanelProps {
   selectedIndex: string;
   selectedMime: string;
   selectedTags: string[];
+  selectedPath: string;
+  selectedSizeMin: string;
+  selectedSizeMax: string;
+  selectedDateMin: string;
+  selectedDateMax: string;
   onSelectedIndex: (value: string) => void;
   onSelectedMime: (value: string) => void;
   onSelectedTags: (value: string[]) => void;
+  onSelectedPath: (value: string) => void;
+  onSelectedSizeMin: (value: string) => void;
+  onSelectedSizeMax: (value: string) => void;
+  onSelectedDateMin: (value: string) => void;
+  onSelectedDateMax: (value: string) => void;
   onClear: () => void;
   onApply: () => void;
 }
 
 function FiltersPanel(props: FiltersPanelProps) {
+  const invalidSizeInput = [props.selectedSizeMin, props.selectedSizeMax].some(
+    (value) => value !== "" && !isNonNegativeInteger(value),
+  );
+  const invalidSizeRange =
+    isNonNegativeInteger(props.selectedSizeMin) &&
+    isNonNegativeInteger(props.selectedSizeMax) &&
+    Number(props.selectedSizeMin) > Number(props.selectedSizeMax);
+  const invalidDateRange =
+    Boolean(props.selectedDateMin) &&
+    Boolean(props.selectedDateMax) &&
+    props.selectedDateMin > props.selectedDateMax;
   return (
     <div className="filter-panel">
       <label>
@@ -224,12 +265,90 @@ function FiltersPanel(props: FiltersPanelProps) {
             ))}
         </select>
       </label>
+      <label>
+        Relative path
+        <input
+          aria-label="Relative path"
+          autoComplete="off"
+          value={props.selectedPath}
+          maxLength={512}
+          onChange={(event) => props.onSelectedPath(event.currentTarget.value)}
+          placeholder="nested"
+        />
+      </label>
+      <fieldset className="range-filter">
+        <legend>Size in bytes</legend>
+        <label>
+          Minimum
+          <input
+            aria-label="Minimum size in bytes"
+            type="number"
+            min="0"
+            step="1"
+            value={props.selectedSizeMin}
+            aria-invalid={invalidSizeInput || invalidSizeRange}
+            onChange={(event) =>
+              props.onSelectedSizeMin(event.currentTarget.value)
+            }
+          />
+        </label>
+        <label>
+          Maximum
+          <input
+            aria-label="Maximum size in bytes"
+            type="number"
+            min="0"
+            step="1"
+            value={props.selectedSizeMax}
+            aria-invalid={invalidSizeInput || invalidSizeRange}
+            onChange={(event) =>
+              props.onSelectedSizeMax(event.currentTarget.value)
+            }
+          />
+        </label>
+      </fieldset>
+      <fieldset className="range-filter">
+        <legend>Modified date (UTC)</legend>
+        <label>
+          From
+          <input
+            aria-label="Modified date from"
+            type="date"
+            value={props.selectedDateMin}
+            aria-invalid={invalidDateRange}
+            onChange={(event) =>
+              props.onSelectedDateMin(event.currentTarget.value)
+            }
+          />
+        </label>
+        <label>
+          Through
+          <input
+            aria-label="Modified date through"
+            type="date"
+            value={props.selectedDateMax}
+            aria-invalid={invalidDateRange}
+            onChange={(event) =>
+              props.onSelectedDateMax(event.currentTarget.value)
+            }
+          />
+        </label>
+      </fieldset>
       <button className="quiet-button" onClick={props.onClear} type="button">
         Clear filters
       </button>
-      <button className="primary-button" onClick={props.onApply} type="button">
+      <button
+        className="primary-button"
+        onClick={props.onApply}
+        type="button"
+        disabled={invalidSizeInput || invalidSizeRange || invalidDateRange}
+      >
         Apply
       </button>
     </div>
   );
+}
+
+function isNonNegativeInteger(value: string): boolean {
+  return /^\d+$/.test(value) && Number.isSafeInteger(Number(value));
 }

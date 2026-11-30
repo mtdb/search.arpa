@@ -33,6 +33,7 @@ function App() {
     query: search.query,
     view: search.view,
     sort: search.selectedSort,
+    filtersFor: search.filtersFor,
     reloadIndexStatus: search.reloadIndexStatus,
     performSearch: search.performSearch,
   });

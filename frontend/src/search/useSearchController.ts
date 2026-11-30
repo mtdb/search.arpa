@@ -3,7 +3,13 @@ import { useCallback, useRef, useState } from "react";
 import type { SearchItem, Session } from "./types";
 import { useSearchConnection, useSearchRequests } from "./useSearchBackend";
 import type { SearchFilters, SearchSort } from "./useSearchNavigation";
-import { readSearchUrl, useSearchNavigation } from "./useSearchNavigation";
+import {
+  dateEndEpoch,
+  dateStartEpoch,
+  parseNonNegativeInteger,
+  readSearchUrl,
+  useSearchNavigation,
+} from "./useSearchNavigation";
 
 export type SearchView = "all" | "documents" | "images" | "privacy";
 
@@ -28,6 +34,11 @@ export function useSearchController({
   const [selectedMime, setSelectedMime] = useState(initial.mime);
   const [selectedTags, setSelectedTags] = useState<string[]>(initial.tags);
   const [selectedSort, setSelectedSort] = useState<SearchSort>(initial.sort);
+  const [selectedPath, setSelectedPath] = useState(initial.path);
+  const [selectedSizeMin, setSelectedSizeMin] = useState(initial.sizeMin);
+  const [selectedSizeMax, setSelectedSizeMax] = useState(initial.sizeMax);
+  const [selectedDateMin, setSelectedDateMin] = useState(initial.dateMin);
+  const [selectedDateMax, setSelectedDateMax] = useState(initial.dateMax);
   const connection = useSearchConnection(session);
   const filtersFor = useCallback(
     (
@@ -47,9 +58,24 @@ export function useSearchController({
           targetView === "privacy"
             ? tagOverride.filter((tag) => tag.startsWith("pii."))
             : tagOverride,
+        paths: selectedPath ? [selectedPath] : [],
+        size_min: parseNonNegativeInteger(selectedSizeMin),
+        size_max: parseNonNegativeInteger(selectedSizeMax),
+        date_min: dateStartEpoch(selectedDateMin),
+        date_max: dateEndEpoch(selectedDateMax),
       };
     },
-    [connection.facets, selectedIndex, selectedMime, selectedTags],
+    [
+      connection.facets,
+      selectedDateMax,
+      selectedDateMin,
+      selectedIndex,
+      selectedMime,
+      selectedPath,
+      selectedSizeMax,
+      selectedSizeMin,
+      selectedTags,
+    ],
   );
   const requests = useSearchRequests({
     session,
@@ -75,10 +101,20 @@ export function useSearchController({
     selectedMime,
     selectedTags,
     selectedSort,
+    selectedPath,
+    selectedSizeMin,
+    selectedSizeMax,
+    selectedDateMin,
+    selectedDateMax,
     setSelectedIndex,
     setSelectedMime,
     setSelectedTags,
     setSelectedSort,
+    setSelectedPath,
+    setSelectedSizeMin,
+    setSelectedSizeMax,
+    setSelectedDateMin,
+    setSelectedDateMax,
   });
 
   return {
@@ -109,6 +145,16 @@ export function useSearchController({
     setSelectedTags,
     selectedSort,
     setSelectedSort,
+    selectedPath,
+    setSelectedPath,
+    selectedSizeMin,
+    setSelectedSizeMin,
+    selectedSizeMax,
+    setSelectedSizeMax,
+    selectedDateMin,
+    setSelectedDateMin,
+    selectedDateMax,
+    setSelectedDateMax,
     filtersFor,
     performSearch: requests.performSearch,
     launchSearch,

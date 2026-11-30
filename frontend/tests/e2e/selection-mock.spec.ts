@@ -44,6 +44,53 @@ test("filter changes and browser history clear transient selection", async ({
   await expect(page).toHaveURL(/tag=synthetic.tag/);
 
   await selectPage.click();
+  await page.getByLabel("Relative path").fill("nested");
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/path=nested/);
+  await expect.poll(() => mock.filters().at(-1)?.paths).toEqual(["nested"]);
+
+  await selectPage.click();
+  await page.getByLabel("Minimum size in bytes").fill("64");
+  await page.getByLabel("Maximum size in bytes").fill("128");
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/size_min=64/);
+  await expect(page).toHaveURL(/size_max=128/);
+  await expect
+    .poll(() => mock.filters().at(-1))
+    .toMatchObject({ size_min: 64, size_max: 128 });
+
+  await selectPage.click();
+  await page.getByLabel("Modified date from").fill("2025-01-01");
+  await page.getByLabel("Modified date through").fill("2025-03-01");
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/date_min=2025-01-01/);
+  await expect(page).toHaveURL(/date_max=2025-03-01/);
+  await expect
+    .poll(() => mock.filters().at(-1))
+    .toMatchObject({ date_min: 1_735_689_600, date_max: 1_740_873_599 });
+
+  await selectPage.click();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await expect(page.getByLabel("Relative path")).toHaveValue("");
+  await expect(page.getByLabel("Minimum size in bytes")).toHaveValue("");
+  await expect(page.getByLabel("Modified date from")).toHaveValue("");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).not.toHaveURL(/path=|size_min=|date_min=/);
+  await expect
+    .poll(() => mock.filters().at(-1))
+    .toMatchObject({
+      paths: [],
+      size_min: null,
+      size_max: null,
+      date_min: null,
+      date_max: null,
+    });
+
+  await selectPage.click();
   await page.getByLabel("Sort results").selectOption("modified");
   await expect(page.getByLabel("Selected files")).toHaveCount(0);
   await expect(page).toHaveURL(/sort=modified/);
@@ -54,21 +101,36 @@ test("filter changes and browser history clear transient selection", async ({
   await page.goBack();
   await expect(page.getByLabel("Selected files")).toHaveCount(0);
   await expect(page.getByLabel("Sort results")).toHaveValue("relevance");
-  await expect(page).toHaveURL(/tag=synthetic.tag/);
+  await expect(page).toHaveURL(/q=synthetic/);
+  await expect(page).not.toHaveURL(/path=|size_min=|date_min=|tag=/);
   for (let index = 0; index < 3; index += 1) {
     await expect(checkboxes.nth(index)).not.toBeChecked();
   }
 });
 
 async function installSelectionMocks(page: Page) {
-  const state = { authenticated: false, commits: 0, sorts: [] as string[] };
+  const state = {
+    authenticated: false,
+    commits: 0,
+    sorts: [] as string[],
+    filters: [] as Record<string, unknown>[],
+  };
   await page.route("**/api/**", (route) => routeSelectionMock(route, state));
-  return { commits: () => state.commits, sorts: () => state.sorts };
+  return {
+    commits: () => state.commits,
+    sorts: () => state.sorts,
+    filters: () => state.filters,
+  };
 }
 
 async function routeSelectionMock(
   route: Route,
-  state: { authenticated: boolean; commits: number; sorts: string[] },
+  state: {
+    authenticated: boolean;
+    commits: number;
+    sorts: string[];
+    filters: Record<string, unknown>[];
+  },
 ) {
   const request = route.request();
   const path = new URL(request.url()).pathname;
@@ -99,7 +161,12 @@ async function routeSelectionMock(
     });
   }
   if (path === "/api/search") {
-    state.sorts.push(String(request.postDataJSON().sort ?? "relevance"));
+    const body = request.postDataJSON() as {
+      sort?: string;
+      filters?: Record<string, unknown>;
+    };
+    state.sorts.push(String(body.sort ?? "relevance"));
+    state.filters.push(body.filters ?? {});
     return route.fulfill({ json: searchResponse() });
   }
   if (path === "/api/trash/prepare") {

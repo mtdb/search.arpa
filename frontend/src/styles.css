@@ -296,6 +296,7 @@ select:focus-visible {
 }
 .filter-panel {
   display: flex;
+  flex-wrap: wrap;
   gap: 14px;
   align-items: end;
   padding: 14px;
@@ -315,6 +316,32 @@ select:focus-visible {
   padding: 0 8px;
   background: white;
   color: #333;
+}
+.filter-panel input {
+  max-width: 220px;
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 8px;
+  background: white;
+  color: #333;
+}
+.range-filter {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.range-filter legend {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.range-filter input {
+  width: 130px;
 }
 .status-panel {
   position: absolute;

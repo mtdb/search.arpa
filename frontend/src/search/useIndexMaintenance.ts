@@ -10,6 +10,7 @@ interface IndexMaintenanceOptions {
   query: string;
   view: SearchView;
   sort: SearchSort;
+  filtersFor: (view: SearchView) => SearchFilters;
   reloadIndexStatus: () => Promise<void>;
   performSearch: (
     query: string,
@@ -27,6 +28,7 @@ export function useIndexMaintenance({
   query,
   view,
   sort,
+  filtersFor,
   reloadIndexStatus,
   performSearch,
 }: IndexMaintenanceOptions) {
@@ -49,13 +51,14 @@ export function useIndexMaintenance({
       );
       await reloadIndexStatus();
       if (query.trim())
-        void performSearch(query, view, null, false, undefined, sort);
+        void performSearch(query, view, null, false, filtersFor(view), sort);
     } catch (reason) {
       setReconcileNotice(message(reason, "Reconciliation failed."));
     } finally {
       setReconcileBusy(false);
     }
   }, [
+    filtersFor,
     performSearch,
     query,
     reconcileBusy,
@@ -76,7 +79,7 @@ export function useIndexMaintenance({
       await reloadIndexStatus();
       setRefreshNotice(message);
       if (query.trim())
-        void performSearch(query, view, null, false, undefined, sort);
+        void performSearch(query, view, null, false, filtersFor(view), sort);
     } catch (reason) {
       setRefreshNotice(message(reason, "Refresh failed."));
     } finally {
@@ -84,6 +87,7 @@ export function useIndexMaintenance({
     }
   }, [
     capabilities,
+    filtersFor,
     performSearch,
     query,
     refreshBusy,
