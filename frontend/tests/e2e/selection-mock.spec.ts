@@ -178,13 +178,25 @@ async function reviewAndCancel(page: Page) {
   await page
     .getByRole("button", { name: "Select eligible files on this page" })
     .click();
-  await page.getByRole("button", { name: "Send to Trash" }).click();
+  const sendToTrash = page.getByRole("button", { name: "Send to Trash" });
+  await sendToTrash.focus();
+  await page.keyboard.press("Enter");
   const review = page.getByRole("dialog", {
     name: "Review files to send to Trash",
   });
   await expect(review.getByText("3 eligible")).toBeVisible();
-  await review.getByRole("button", { name: "Close" }).click();
+  const close = review.getByRole("button", { name: "Close" });
+  const confirm = review.getByRole("button", {
+    name: "Confirm send 3 to Trash",
+  });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(review).toHaveCount(0);
+  await expect(sendToTrash).toBeFocused();
   await expect(page.getByLabel("Selected files")).toContainText("3 selected");
 }
 

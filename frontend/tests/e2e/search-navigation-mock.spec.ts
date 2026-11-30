@@ -93,6 +93,32 @@ test("discloses registered model metadata while keeping Visual unavailable", asy
   ).toBeVisible();
 });
 
+test("keeps search controls within a 375px viewport", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await installDelayedSearch(page);
+  await signIn(page);
+  const search = page.getByLabel("Search local files");
+  await search.fill("coast");
+  await search.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "coast-result.txt" }),
+  ).toBeVisible();
+
+  const dimensions = await page.evaluate(() => ({
+    viewportWidth: document.documentElement.clientWidth,
+    contentWidth: document.documentElement.scrollWidth,
+  }));
+  expect(dimensions.contentWidth).toBeLessThanOrEqual(dimensions.viewportWidth);
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await expect(page.getByLabel("Index")).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("narrow-search.png"),
+    fullPage: true,
+  });
+});
+
 async function installDelayedSearch(
   page: import("@playwright/test").Page,
   models: {

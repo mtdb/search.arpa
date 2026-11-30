@@ -1,6 +1,9 @@
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef } from "react";
 import type { Operation, Preview, SearchItem, TrashReview } from "./types";
 
 interface SearchOverlaysProps {
+  returnFocusTarget: HTMLElement | null;
   preview: { item: SearchItem; data: Preview } | null;
   trashReview: TrashReview | null;
   trashOperation: Operation | null;
@@ -19,12 +22,17 @@ export function SearchOverlays(props: SearchOverlaysProps) {
   return (
     <>
       {props.preview && (
-        <PreviewDialog preview={props.preview} onClose={props.onClosePreview} />
+        <PreviewDialog
+          preview={props.preview}
+          returnFocusTarget={props.returnFocusTarget}
+          onClose={props.onClosePreview}
+        />
       )}
       {props.trashReview && (
         <TrashDialog
           review={props.trashReview}
           operation={props.trashOperation}
+          returnFocusTarget={props.returnFocusTarget}
           busy={props.busy}
           onClose={props.onCloseTrash}
           onConfirm={props.onConfirmTrash}
@@ -57,18 +65,24 @@ export function SearchOverlays(props: SearchOverlaysProps) {
 
 function PreviewDialog({
   preview,
+  returnFocusTarget,
   onClose,
 }: {
   preview: { item: SearchItem; data: Preview };
+  returnFocusTarget: HTMLElement | null;
   onClose: () => void;
 }) {
+  const { dialogRef, onKeyDown } = useDialogFocus(onClose, returnFocusTarget);
   return (
     <div className="dialog-backdrop">
       <section
+        ref={dialogRef}
         className="preview-dialog"
         aria-label={`Preview ${preview.item.name}`}
         aria-modal="true"
         role="dialog"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
       >
         <header>
           <div>
@@ -109,23 +123,29 @@ function PreviewDialog({
 function TrashDialog({
   review,
   operation,
+  returnFocusTarget,
   busy,
   onClose,
   onConfirm,
 }: {
   review: TrashReview;
   operation: Operation | null;
+  returnFocusTarget: HTMLElement | null;
   busy: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const { dialogRef, onKeyDown } = useDialogFocus(onClose, returnFocusTarget);
   return (
     <div className="dialog-backdrop">
       <section
+        ref={dialogRef}
         className="preview-dialog trash-dialog"
         aria-label="Review files to send to Trash"
         aria-modal="true"
         role="dialog"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
       >
         <header>
           <div>
@@ -169,6 +189,69 @@ function TrashDialog({
         />
       </section>
     </div>
+  );
+}
+
+function useDialogFocus(
+  onClose: () => void,
+  returnFocusTarget: HTMLElement | null,
+) {
+  const dialogRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const previousFocus =
+      returnFocusTarget ??
+      (document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const firstFocusable = getDialogFocusableElements(dialog)[0];
+    (firstFocusable ?? dialog).focus();
+    return () => previousFocus?.focus();
+  }, [returnFocusTarget]);
+
+  function onKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = getDialogFocusableElements(dialog);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !last) {
+      event.preventDefault();
+      dialog.focus();
+    } else if (
+      (event.shiftKey && document.activeElement === first) ||
+      (!dialog.contains(document.activeElement) && event.shiftKey)
+    ) {
+      event.preventDefault();
+      last.focus();
+    } else if (
+      (!event.shiftKey && document.activeElement === last) ||
+      (!dialog.contains(document.activeElement) && !event.shiftKey)
+    ) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  return { dialogRef, onKeyDown };
+}
+
+function getDialogFocusableElements(dialog: HTMLElement): HTMLElement[] {
+  const selector =
+    'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  return Array.from(dialog.querySelectorAll<HTMLElement>(selector)).filter(
+    (element) =>
+      element.getClientRects().length > 0 &&
+      window.getComputedStyle(element).visibility !== "hidden",
   );
 }
 

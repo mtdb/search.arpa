@@ -41,6 +41,7 @@ export function AuthenticatedApp({
   logout,
 }: AuthenticatedAppProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const overlayReturnFocusRef = useRef<HTMLElement | null>(null);
   const setInputRef = useCallback((node: HTMLInputElement | null) => {
     inputRef.current = node;
     if (node && window.location.pathname !== "/search") {
@@ -58,6 +59,14 @@ export function AuthenticatedApp({
   const privacyTagCount = (facets?.tags ?? []).filter((tag) =>
     tag.tag.startsWith("pii."),
   ).length;
+  const openPreview = (item: SearchItem) => {
+    overlayReturnFocusRef.current = activeElement();
+    void preview.open(item);
+  };
+  const prepareTrash = () => {
+    overlayReturnFocusRef.current = activeElement();
+    void trash.prepareTrash();
+  };
   const isHome = window.location.pathname !== "/search";
   const visibleTrashNotice = selection.selectionNotice ?? trash.trashNotice;
 
@@ -148,11 +157,11 @@ export function AuthenticatedApp({
             trashEnabled={capabilities?.features.trash ?? false}
             trashBusy={trash.trashBusy}
             cursor={search.cursor}
-            onPreview={preview.open}
+            onPreview={openPreview}
             onToggle={selection.toggleSelection}
             onSelectPage={selection.selectCurrentPage}
             onClearSelection={selection.clearSelection}
-            onPrepareTrash={() => void trash.prepareTrash()}
+            onPrepareTrash={prepareTrash}
             onMore={() =>
               void search.performSearch(query, view, search.cursor, true)
             }
@@ -166,6 +175,7 @@ export function AuthenticatedApp({
       </footer>
 
       <SearchOverlays
+        returnFocusTarget={overlayReturnFocusRef.current}
         preview={preview.preview}
         trashReview={trash.trashReview}
         trashOperation={trash.trashOperation}
@@ -184,4 +194,10 @@ export function AuthenticatedApp({
       />
     </div>
   );
+}
+
+function activeElement(): HTMLElement | null {
+  return document.activeElement instanceof HTMLElement
+    ? document.activeElement
+    : null;
 }

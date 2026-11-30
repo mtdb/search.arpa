@@ -95,8 +95,11 @@ test("renders hostile result metadata and preview content as text", async ({
     await page.evaluate(() => (window as Window & { __xss?: number }).__xss),
   ).toBeUndefined();
 
-  await page.locator(".result-title").click();
-  await expect(page.getByRole("dialog")).toContainText(hostileContent);
+  const resultTitle = page.locator(".result-title");
+  await resultTitle.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(hostileContent);
   expect(
     await page
       .locator(
@@ -107,4 +110,17 @@ test("renders hostile result metadata and preview content as text", async ({
   expect(
     await page.evaluate(() => (window as Window & { __xss?: number }).__xss),
   ).toBeUndefined();
+
+  const close = page.getByRole("button", { name: "Close preview" });
+  const download = dialog.getByRole("link", { name: "Download" });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(download).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(download).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(resultTitle).toBeFocused();
 });
