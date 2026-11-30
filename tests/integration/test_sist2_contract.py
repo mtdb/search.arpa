@@ -8,18 +8,27 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
 import pytest
 from fastapi.testclient import TestClient
 
-from search_arpa.config import AppConfig, ServerConfig, Sist2Config
+from search_arpa.config import (
+    AppConfig,
+    FilesystemConfig,
+    IndexPathMapping,
+    ServerConfig,
+    Sist2Config,
+)
 from search_arpa.main import create_app
 
 IMAGE = (
@@ -94,6 +103,20 @@ def _verify_container() -> None:
     }
     if bindings != [expected_binding]:
         pytest.fail("fixture container is not isolated on the expected loopback port")
+    container_environment = dict(
+        entry.split("=", maxsplit=1) for entry in data["Config"]["Env"] if "=" in entry
+    )
+    expected_directories = {
+        "HOME": "/fixture/home",
+        "XDG_CONFIG_HOME": "/fixture/xdg-config",
+        "XDG_CACHE_HOME": "/fixture/xdg-cache",
+        "XDG_STATE_HOME": "/fixture/xdg-state",
+    }
+    if any(
+        container_environment.get(key) != value
+        for key, value in expected_directories.items()
+    ):
+        pytest.fail("fixture HOME and XDG directories are not isolated")
 
 
 def _request(
@@ -505,3 +528,171 @@ def test_real_app_download_forwards_verified_byte_ranges(
         )
         assert invalid.status_code == 416
         assert invalid.headers["content-range"] == "bytes */61"
+
+
+def test_real_overlapping_indices_deduplicate_trash_and_suppress_both_records(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if os.environ.get("SEARCH_ARPA_OVERLAP_FIXTURE") != "1":
+        pytest.skip("set SEARCH_ARPA_OVERLAP_FIXTURE=1 for the isolated overlap test")
+    if os.getuid() == 0:
+        pytest.skip("Trash integration must run as an unprivileged user")
+    if shutil.which("gio") is None:
+        pytest.skip("GIO is not installed")
+
+    fixture_url = _fixture_url()
+    _verify_container()
+    fixture_root = Path(os.environ["SEARCH_ARPA_SIST2_FIXTURE_ROOT"]).resolve(
+        strict=True
+    )
+    target = fixture_root / "corpus" / "overlap-note.txt"
+    sentinel = fixture_root / "outside-synthetic-sentinel.txt"
+    expected_content = b"SYNTHETIC OVERLAP FIXTURE: token overlap-fixture-219.\n"
+    sentinel_content = b"synthetic outside sentinel stays unchanged\n"
+    if not (fixture_root / ".search-arpa-synthetic-fixture").is_file():
+        pytest.fail("overlap test requires the marked synthetic fixture root")
+    if (
+        target.read_bytes() != expected_content
+        or sentinel.read_bytes() != sentinel_content
+    ):
+        pytest.fail("overlap fixture files do not match the expected synthetic data")
+
+    info_body, _ = _request("/i")
+    info = json.loads(info_body)
+    indices = {
+        index["name"]: index
+        for index in info["indices"]
+        if index.get("name") in {"synthetic-overlap-a", "synthetic-overlap-b"}
+    }
+    if set(indices) != {"synthetic-overlap-a", "synthetic-overlap-b"}:
+        pytest.fail("fixture must contain the two synthetic overlapping indices")
+    index_ids = sorted(int(index["id"]) for index in indices.values())
+    for index in indices.values():
+        if index.get("root") != FIXTURE_ROOT or index.get("models") != []:
+            pytest.fail("overlap index has unexpected root or model metadata")
+
+    app_origin = "http://127.0.0.1:14099"
+    secret = b"synthetic-overlap-app-secret-only"
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+    with TemporaryDirectory(
+        prefix=".search-arpa-overlap-app-", dir=fixture_root
+    ) as temporary_app_root:
+        app_root = Path(temporary_app_root)
+        app_home = app_root / "home"
+        app_data = app_root / "data"
+        app_home.mkdir(mode=0o700)
+        app_data.mkdir(mode=0o700)
+        config = AppConfig(
+            server=ServerConfig(port=14099, allowed_origins=[app_origin]),
+            sist2=Sist2Config(
+                base_url=fixture_url,
+                allowed_origins=[fixture_url],
+                backend="sqlite",
+            ),
+            filesystem=FilesystemConfig(
+                index_mappings=[
+                    IndexPathMapping(
+                        index_id=index_id,
+                        upstream_root=FIXTURE_ROOT,
+                        host_root=fixture_root / "corpus",
+                        allow_trash=True,
+                    )
+                    for index_id in index_ids
+                ]
+            ),
+        )
+        app = create_app(
+            config,
+            bootstrap_secret=secret,
+            journal_path=app_root / "state" / "operations.sqlite3",
+            trash_environment={
+                "HOME": str(app_home),
+                "XDG_DATA_HOME": str(app_data),
+            },
+        )
+
+        with TestClient(app, base_url=app_origin) as client:
+            login = client.post(
+                "/api/login",
+                json={"secret": secret.decode()},
+                headers={"Origin": app_origin},
+            )
+            assert login.status_code == 200
+            csrf = client.get("/api/session").json()["csrf_token"]
+            headers = {"Origin": app_origin, "X-CSRF-Token": csrf}
+            search = client.post(
+                "/api/search",
+                json={
+                    "query": "overlap",
+                    "page_size": 10,
+                    "filters": {"index_ids": index_ids},
+                },
+                headers=headers,
+            )
+            assert search.status_code == 200
+            items = search.json()["items"]
+            assert len(items) == 2
+            assert {item["name"] for item in items} == {"overlap-note.txt"}
+
+            prepared = client.post(
+                "/api/trash/prepare",
+                json={"refs": [item["ref"] for item in items]},
+                headers=headers,
+            )
+            review = prepared.json()
+            assert prepared.status_code == 200
+            assert review["eligible_count"] == 1
+            assert [item["eligible"] for item in review["items"]] == [True, False]
+            assert "already selected" in review["items"][1]["reason"]
+
+            committed = client.post(
+                "/api/trash/commit",
+                json={
+                    "intent_id": review["intent_id"],
+                    "idempotency_key": "00000000-0000-4000-8000-000000000001",
+                },
+                headers=headers,
+            )
+            assert committed.status_code == 200
+            operation = committed.json()
+            deadline = time.monotonic() + 20
+            while operation["status"] == "committing" and time.monotonic() < deadline:
+                time.sleep(0.05)
+                operation_response = client.get(
+                    f"/api/operations/{operation['operation_id']}"
+                )
+                assert operation_response.status_code == 200
+                operation = operation_response.json()
+            assert operation["status"] == "completed"
+            assert len(operation["items"]) == 1
+            assert operation["items"][0]["outcome"] == "trashed"
+            assert not target.exists()
+
+            trash_root = app_data / "Trash"
+            trashed_files = list((trash_root / "files").iterdir())
+            info_files = list((trash_root / "info").glob("*.trashinfo"))
+            assert len(trashed_files) == len(info_files) == 1
+            assert trashed_files[0].read_bytes() == expected_content
+            trash_info = info_files[0].read_text(encoding="utf-8")
+            original_path = next(
+                unquote(line.removeprefix("Path="))
+                for line in trash_info.splitlines()
+                if line.startswith("Path=")
+            )
+            assert original_path == str(target)
+
+            stale = client.post(
+                "/api/search",
+                json={
+                    "query": "overlap",
+                    "page_size": 10,
+                    "filters": {"index_ids": index_ids},
+                },
+                headers=headers,
+            )
+            assert stale.status_code == 200
+            assert stale.json()["items"] == []
+            assert stale.json()["total"] is None
+            assert stale.json()["warnings"]
+
+    assert sentinel.read_bytes() == sentinel_content
