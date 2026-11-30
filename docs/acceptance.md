@@ -486,6 +486,14 @@ checkout because the detector did not resolve the temporary snapshot range.
   after prepare; commit returned a per-item refusal, preserved the replacement
   bytes, and left both the outside sentinel and private Trash unchanged. It
   does not test replacement concurrent with the GIO call.
+- **A30 — unavailable desktop Trash backend:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_missing_desktop_trash_backend_keeps_synthetic_mutation_disabled -q`
+  — **1 passed**. The test gave the app process a private empty `PATH`, so GIO
+  was unavailable through normal executable discovery. With the test-only
+  mutation gate enabled, capabilities still disabled Trash and prepare returned
+  503 before document lookup; the synthetic target stayed unchanged and no
+  private Trash appeared. This does not test a real headless session or a
+  read-only/unsupported mount.
 - **R — real sist2 contract:**
   `SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14091`
   `SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-reconcile-check`
@@ -610,7 +618,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A27 | Partial | Chromium blocked every origin except the isolated Vite app and executed a generated synthetic ONNX graph with the real `onnxruntime-web` WASM runtime; the local session route was mocked. This verifies offline runtime wiring, not the required installed CLIP model. No model is installed, and semantic inference remains unverified. |
 | A28 | Partial | Mock-only Chromium at 375px verifies the expanded path/size/date filter panel and the Images-mode Visual compatibility explanation render without horizontal overflow; the screenshot was visually inspected and removed. Keyboard tests verify preview and Trash review dialogs trap Tab/Shift+Tab, close on Escape, and return focus to their trigger. The synthetic keyboard flow also selects a result with Space, opens its preview with Enter, and cancels the Trash review with Escape without sending a commit request. Chromium checks WCAG AA contrast for result titles, metadata, and the footer. Existing Chromium coverage exercises keyboard search, gallery controls, shift selection, and the status panel. Full palette and screen-reader review remain. |
 | A29 | Pass for isolated systemd user fixture | The example unit was installed/enabled in a private temporary systemd user manager, served health on loopback, survived service restart with its synthetic secret unchanged, stopped cleanly, and auto-started after the private manager restarted. The test used a dummy unreachable upstream and made no sist2 requests. It did not modify or verify the host's actual user manager at login. |
-| A30 | Partial | Trash stays disabled in normal app runs. GIO rejected the sandbox's internal `/tmp` mount; no permanent-delete fallback exists. Other headless/mount conditions remain untested. |
+| A30 | Pass for tested unavailable-backend case | The synthetic API test removes GIO from the app process's private `PATH`; Trash capability is false and prepare returns 503 before document lookup, leaving the synthetic file intact with no Trash entry. Trash also remains disabled in normal app runs. A real headless session and read-only/unsupported mount failures remain untested. |
 
 ### M4 refresh control extension
 

@@ -928,6 +928,59 @@ def test_two_stage_trash_moves_only_the_selected_synthetic_file(
     run_api(app, scenario)
 
 
+def test_missing_desktop_trash_backend_keeps_synthetic_mutation_disabled(
+    local_filesystem_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tmp_path = local_filesystem_tmp_path
+    (tmp_path / ".search-arpa-synthetic-fixture").touch()
+    root = tmp_path / "mapped-root"
+    note_directory = root / "notes"
+    note_directory.mkdir(parents=True, mode=0o700)
+    target = note_directory / "local-note.txt"
+    expected_content = b"Synthetic local note and text.\n"
+    target.write_bytes(expected_content)
+    xdg_data_home = tmp_path / "xdg-data"
+    xdg_data_home.mkdir(mode=0o700)
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir(mode=0o700)
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+    monkeypatch.setenv("PATH", str(empty_bin))
+
+    transport, requests = synthetic_transport()
+    app = create_app(
+        trash_app_config(root),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+        journal_path=tmp_path / "state" / "operations.sqlite3",
+        trash_environment={"HOME": str(tmp_path), "XDG_DATA_HOME": str(xdg_data_home)},
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+        capabilities = await client.get("/api/capabilities")
+        assert capabilities.status_code == 200
+        assert capabilities.json()["features"]["trash"] is False
+
+        search = await client.post(
+            "/api/search", json={"query": "local"}, headers=headers
+        )
+        assert search.status_code == 200
+        reference = search.json()["items"][0]["ref"]
+        assert search.json()["items"][0]["actions"]["trash"] is False
+        prepared = await client.post(
+            "/api/trash/prepare", json={"refs": [reference]}, headers=headers
+        )
+        assert prepared.status_code == 503
+        assert prepared.json()["detail"] == "Trash is not configured"
+
+    run_api(app, scenario)
+    assert target.read_bytes() == expected_content
+    assert not (xdg_data_home / "Trash").exists()
+    assert not any(request["path"].startswith("/fts/d/") for request in requests)
+
+
 def test_preparing_then_cancelling_trash_leaves_synthetic_file_untouched(
     local_filesystem_tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
