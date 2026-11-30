@@ -29,10 +29,16 @@ files, then generate the block-color JPEG (using a dedicated path in place of
 
 ```sh
 docker pull sist2app/sist2@sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99
-mkdir -p "$FIXTURE"/{corpus,indexes,home,xdg-config,xdg-cache,xdg-state}
+mkdir -p "$FIXTURE"/{corpus/nested,indexes,home,xdg-config,xdg-cache,xdg-state}
 printf 'SYNTHETIC FIXTURE: hidden beach photo described in words, token coast-fixture-241.\n' > "$FIXTURE/corpus/coast-notes.txt"
 printf 'SYNTHETIC FIXTURE: mountain snow report, token alpine-fixture-582.\n' > "$FIXTURE/corpus/mountain-notes.txt"
 printf 'SYNTHETIC FIXTURE: trash integration token trash-fixture-913.\n' > "$FIXTURE/corpus/trash-target-fixture-913.txt"
+printf 'SYNTHETIC FILTER FIXTURE: nested coast trail, token coast-nested-010.\n' > "$FIXTURE/corpus/nested/coast-folder-fixture-010.txt"
+touch -d @1735689600 "$FIXTURE/corpus/coast-notes.txt"
+touch -d @1767225600 "$FIXTURE/corpus/nested/coast-folder-fixture-010.txt"
+printf 'SYNTHETIC TIE FIXTURE: tie-fixture-777 equal-size result.\n' > "$FIXTURE/corpus/tie-a-fixture-777.txt"
+cp "$FIXTURE/corpus/tie-a-fixture-777.txt" "$FIXTURE/corpus/tie-b-fixture-777.txt"
+cp "$FIXTURE/corpus/tie-a-fixture-777.txt" "$FIXTURE/corpus/tie-c-fixture-777.txt"
 # Generate synthetic images with ImageMagick; no source photo is used.
 convert -size 640x480 xc:white -fill '#3b82f6' -draw 'rectangle 0,0 319,479' -fill '#f97316' -draw 'rectangle 320,0 639,479' -quality 88 "$FIXTURE/corpus/synthetic-image.jpg"
 convert -size 1600x500 xc:white -fill black -font DejaVu-Sans -pointsize 96 -gravity center -annotate 0 'SYNTHETIC OCR PROOF ORANGE ORBIT 731' "$FIXTURE/corpus/synthetic-ocr-note.png"
@@ -160,9 +166,16 @@ SQLite search supports `score`, `size`, `mtime`, `random`, `name`, and
 `sizeMin`, `sizeMax`, `dateMin`, `dateMax`, `indexIds` (integers), `mimeTypes`,
 `tags`, `sortAsc`, `seed`, `after`, `fetchAggregations`, `highlight`,
 `highlightContextSize`, `model`, `embedding`, `searchInPath`, and `fuzzy`. The
-original client uses FTS5 query text; literal user-query escaping and exact
-filter semantics still need adapter contract tests before those controls are
-exposed. The SQLite backend reports `esVersion: "0.0.0"` and
+original client uses FTS5 query text. The expanded disposable fixture verified
+the app's filter mappings: `paths: ["nested"]` matches the relative path
+`nested` (a leading slash did not match); `sizeMin: 67` includes the
+67-byte synthetic mountain note; and `dateMin`/`dateMax` accept inclusive Unix
+epoch seconds, with an exact `1735689600` range selecting the file assigned
+that mtime. `mimeTypes` and `indexIds` were also exercised. Tags remain
+unverified because no synthetic PII/tag plugin data was produced. The app's
+real-HTTP search-after test paged three equal-size records with no duplicate or
+missing names under an unchanged index. Concurrent index mutation remains
+untested. The SQLite backend reports `esVersion: "0.0.0"` and
 `esVersionSupported: false`; this is expected for this backend.
 
 No compatible CLIP model was present (`models: []`), so vector parity,

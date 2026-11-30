@@ -17,6 +17,10 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 import pytest
+from fastapi.testclient import TestClient
+
+from search_arpa.config import AppConfig, ServerConfig, Sist2Config
+from search_arpa.main import create_app
 
 IMAGE = (
     "sist2app/sist2@sha256:"
@@ -134,7 +138,7 @@ def test_search_contract_returns_synthetic_metadata_and_highlight(
             "pageSize": 10,
             "sort": "score",
             "fetchAggregations": True,
-            "query": "coast",
+            "query": "described",
             "searchInPath": True,
             "highlight": True,
             "highlightContextSize": 20,
@@ -149,7 +153,8 @@ def test_search_contract_returns_synthetic_metadata_and_highlight(
     assert hit["_source"]["extension"] == "txt"
     assert hit["_source"]["index"] == fixture_index_id
     assert hit["highlight"]["content"] == (
-        "hidden beach photo described in words, token <mark>coast</mark>-fixture-241."
+        "SYNTHETIC FIXTURE: hidden beach photo <mark>described</mark> in words, "
+        "token coast-fixture-241."
     )
     assert data["aggregations"]["total_count"]["value"] == 1
 
@@ -159,7 +164,12 @@ def test_document_lookup_and_original_use_composite_sid(
 ) -> None:
     search_body, _ = _request(
         "/fts/search",
-        {"pageSize": 10, "sort": "score", "query": "coast", "searchInPath": True},
+        {
+            "pageSize": 10,
+            "sort": "score",
+            "query": "described",
+            "searchInPath": True,
+        },
     )
     hit = json.loads(search_body)["hits"]["hits"][0]
     decimal_id = int(hit["_id"])
@@ -254,3 +264,110 @@ def test_sqlite_status_route_is_not_a_health_check() -> None:
     with pytest.raises(HTTPError) as error:
         urlopen(request, timeout=5)
     assert error.value.code == 500
+
+
+def test_real_app_filters_and_search_after_preserve_fixture_results(
+    fixture_index_id: int,
+) -> None:
+    _verify_container()
+    app_origin = "http://127.0.0.1:14093"
+    fixture_url = _fixture_url()
+    secret = b"synthetic-app-contract-secret-only"
+    app = create_app(
+        AppConfig(
+            server=ServerConfig(port=14093, allowed_origins=[app_origin]),
+            sist2=Sist2Config(
+                base_url=fixture_url,
+                allowed_origins=[fixture_url],
+                backend="sqlite",
+            ),
+        ),
+        bootstrap_secret=secret,
+    )
+
+    with TestClient(app, base_url=app_origin) as client:
+        login = client.post(
+            "/api/login",
+            json={"secret": secret.decode()},
+            headers={"Origin": app_origin},
+        )
+        assert login.status_code == 200
+        csrf = client.get("/api/session").json()["csrf_token"]
+        headers = {"Origin": app_origin, "X-CSRF-Token": csrf}
+
+        nested = client.post(
+            "/api/search",
+            json={
+                "query": "coast",
+                "page_size": 10,
+                "filters": {
+                    "index_ids": [fixture_index_id],
+                    "paths": ["nested"],
+                },
+            },
+            headers=headers,
+        )
+        assert nested.status_code == 200
+        assert [item["name"] for item in nested.json()["items"]] == [
+            "coast-folder-fixture-010.txt"
+        ]
+
+        sized = client.post(
+            "/api/search",
+            json={
+                "query": "alpine",
+                "page_size": 10,
+                "filters": {"index_ids": [fixture_index_id], "size_min": 67},
+            },
+            headers=headers,
+        )
+        assert sized.status_code == 200
+        assert [item["name"] for item in sized.json()["items"]] == [
+            "mountain-notes.txt"
+        ]
+
+        dated = client.post(
+            "/api/search",
+            json={
+                "query": "coast",
+                "page_size": 10,
+                "filters": {
+                    "index_ids": [fixture_index_id],
+                    "date_min": 1_735_689_600,
+                    "date_max": 1_735_689_600,
+                },
+            },
+            headers=headers,
+        )
+        assert dated.status_code == 200
+        assert [item["name"] for item in dated.json()["items"]] == ["coast-notes.txt"]
+
+        page_request: dict[str, Any] = {
+            "query": "tie-fixture-777",
+            "page_size": 1,
+            "sort": "size",
+            "filters": {"index_ids": [fixture_index_id]},
+        }
+        names: list[str] = []
+        page_count = 0
+        while page_count < 5:
+            page = client.post("/api/search", json=page_request, headers=headers)
+            assert page.status_code == 200
+            response = page.json()
+            items = response["items"]
+            if page_count == 0:
+                assert response["total"] == 3
+            if not items:
+                break
+            names.extend(item["name"] for item in items)
+            page_request["cursor"] = response["next_cursor"]
+            page_count += 1
+            if response["next_cursor"] is None:
+                break
+
+        assert page_count == 3
+        assert sorted(names) == [
+            "tie-a-fixture-777.txt",
+            "tie-b-fixture-777.txt",
+            "tie-c-fixture-777.txt",
+        ]

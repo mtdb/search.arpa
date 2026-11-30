@@ -25,6 +25,17 @@ passed **6 tests**. This verified search/highlighting, composite IDs, original
 and thumbnail routes, synthetic Trash target metadata, OCR text search, and
 the SQLite `/status` failure behavior.
 
+**Expanded filter and cursor contract:** a second fresh fixture on
+`127.0.0.1:14092` used the same pinned image and isolation checks, plus a nested
+synthetic record, controlled mtimes, and three equal-size synthetic records.
+`SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14092 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-filters-fixture SEARCH_ARPA_SIST2_FIXTURE_ROOT="$FIXTURE" UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run pytest tests/integration/test_sist2_contract.py -q`
+passed **7 tests**. In addition to the direct HTTP checks, an authenticated
+TestClient app used the real upstream adapter to verify the relative `nested`
+path filter, inclusive size/date filters, and all three equal-size results
+across validated search-after cursors. The test did not use a mock transport.
+The run emitted one Starlette deprecation warning for its `httpx` TestClient
+bridge; no warning was suppressed.
+
 `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **28
 passed, 7 skipped**. The skips are opt-in integrations that were not enabled in
 that general run; the real HTTP and Trash checks listed above were run
@@ -164,10 +175,10 @@ checkout because the detector did not resolve the temporary snapshot range.
 |---|---|---|
 | A01 | Partial | R verified real `/i` and search; W verified the installed wheel's homepage and assets. Empty-state/capability behavior was not exhaustively browser-tested. |
 | A02 | Partial | R found synthetic content and filename terms; real app browser search previously passed. Snippet matching is verified only for the fixture phrase. |
-| A03 | Pass for tested fixture | The pinned sist2 `4.1.2` SQLite fixture scanned a generated PNG with `--ocr-images --ocr-lang eng`; real `/fts/search` found its synthetic OCR word `orange` with `searchInPath: false` (`SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:32769 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-ocr-fixture-20261130 SEARCH_ARPA_SIST2_FIXTURE_ROOT="$FIXTURE" UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/integration/test_sist2_contract.py -q` — 6 passed). PDF OCR remains unverified. |
+| A03 | Pass for tested fixture | The pinned sist2 `4.1.2` SQLite fixture scanned a generated PNG with `--ocr-images --ocr-lang eng`; real `/fts/search` found its synthetic OCR word `orange` with `searchInPath: false` (covered by both recorded real contract runs). PDF OCR remains unverified. |
 | A04 | Partial | Synthetic API test checks quoted lexical query translation. Accents, embedded quotes, special syntax, and explicit syntax-error behavior lack real-fixture coverage. |
-| A05 | Partial | Real index and MIME filters passed. Path, size, date, and PII-tag behavior was not fully verified against sist2. |
-| A06 | Not verified | No tie-heavy or concurrent-index pagination test. |
+| A05 | Partial | Real app/upstream fixture verified index, MIME, relative path, inclusive byte-size, and Unix-second date filters. Tag/PII filtering and other path forms remain unverified. |
+| A06 | Partial | Real app/upstream fixture paged three equal-size records without loss or duplication on an unchanged index. Concurrent-index pagination remains unverified. |
 | A07 | Partial | Browser keyboard search passed; stale-response races and back/forward restoration lack full E2E coverage. |
 | A08 | Partial | R verified original bytes and thumbnail contract; app preview/download routes were exercised. Range and all content types remain unverified. |
 | A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Real sist2-backed and SVG file-preview cases remain unverified. |
