@@ -12,7 +12,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "check": "biome check .",
     "typecheck": "tsc --noEmit",
-    "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:unit": "for file in tests/unit/*.test.mjs; do node \"$file\" || exit 1; done",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

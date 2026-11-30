@@ -13,6 +13,12 @@ passed `UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --fast`
 app and a test-secret path. The script ran pytest, Ruff, mypy, frontend unit
 tests, Biome, TypeScript and the production build successfully.
 
+The frontend unit command now runs each Node test module directly. The prior
+`node --test` invocation counted the CLIP module as one passing test file even
+though it contains multiple top-level tests; the corrected command reports and
+executes all **8** CLIP unit cases. This change was made after observing the
+runner output rather than counting the earlier aggregate file result.
+
 The updated real sist2 adapter was tested against a newly provisioned,
 disposable `sist2app/sist2` 4.1.2 image pinned to digest
 `sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99`.
@@ -374,7 +380,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A08 | Partial | R verified file metadata, exact text preview, original bytes, attachment disposition, normal and suffix ranges through the real app and pinned fixture; unsatisfiable/multi-range requests return 416. The app forwards bounded chunks and rejects an oversized declared length before sending a response. Other content types remain unverified. |
 | A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Synthetic API tests reject `text/html` and `image/svg+xml` previews without requesting original bytes. Real sist2-backed browser rendering remains unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |
-| A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic API tests cover discovery of registered models, URL redaction, duplicate/invalid metadata rejection, and fail-closed Visual capability. Mock-only Chromium verifies registered model status is rendered while Visual remains unavailable. Synthetic unit tests reject missing token IDs and any model output that is not finite and 512-dimensional, check the canonical OpenAI CLIP byte-map edge case for `í`, and parse a synthetic Hugging Face BPE tokenizer structure; full BPE/tokenizer parity is unverified. No real checkpoint or asset parity test is available. |
+| A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic API tests cover discovery of registered models, URL redaction, duplicate/invalid metadata rejection, and fail-closed Visual capability. Mock-only Chromium verifies registered model status is rendered while Visual remains unavailable. Eight synthetic unit cases reject missing token IDs and any model output that is not finite and 512-dimensional, check the canonical OpenAI CLIP byte-map edge case for `í`, parse a synthetic Hugging Face BPE tokenizer structure, and exercise a mocked inference session; full BPE/tokenizer parity is unverified. No real checkpoint or asset parity test is available. |
 | A12 | Partial | Mock-only Chromium verifies the Privacy view offers only present `pii.*` tags, sends a selected PII tag as the search filter, and displays unknown detection coverage when none are available. Generic tag mapping has synthetic API coverage. No real PII plugin or tagged sist2 fixture has been tested. |
 | A13 | Partial | Real-app Chromium shift-selected 10 synthetic results. Mock-only Chromium covers select-page, deselect, and resetting selection on an All-to-Documents mode change. A synthetic API-mocked browser test changes index, MIME, tag, path, size, date, and sort values; each clears selection, requests include the selected filter, Clear filters empties controls, and Back restores URL state without restoring selection. Real-app filter/select-page/mode flows remain incomplete. See the 10-test browser command above. |
 | A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
