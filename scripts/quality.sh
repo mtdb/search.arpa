@@ -180,11 +180,11 @@ if [[ $MODE == full ]]; then
   run_json doc-drift repowise doc-drift --check --since "$BASE" --format json
 
   risk_json="$REPORT_DIR/risk.json"
-  if repowise risk "${risk_target[@]}" --format json >"$risk_json" 2>"$REPORT_DIR/risk.log"; then
+  if timeout 20s repowise risk "${risk_target[@]}" --format json >"$risk_json" 2>"$REPORT_DIR/risk.log"; then
     printf 'info %-14s\n' "risk"
     summarize_json risk "$risk_json"
   else
-    printf 'info %-14s unavailable\n' "risk"
+    printf 'info %-14s unavailable or timed out (see %s)\n' "risk" "${REPORT_DIR#"$ROOT"/}/risk.log"
   fi
 fi
 
