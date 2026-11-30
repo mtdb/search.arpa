@@ -28,6 +28,16 @@ from search_arpa.trash import UnsafeTargetError, mapped_candidate_path
 
 MAX_PREVIEW_BYTES = 1_048_576
 MAX_DOWNLOAD_BYTES = 33_554_432
+SAFE_PREVIEW_IMAGE_MIMES = frozenset(
+    {
+        "image/bmp",
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/tiff",
+        "image/webp",
+    }
+)
 SEARCH_SORTS = {
     "relevance": "score",
     "name": "name",
@@ -161,7 +171,7 @@ class SearchRoutes:
                 status_code=415, detail="archive member previews are unavailable"
             )
         await self.context.validate_document(sid, name, extension, path)
-        if mime and mime.startswith("image/"):
+        if mime in SAFE_PREVIEW_IMAGE_MIMES:
             return {"kind": "image", "thumbnail_url": f"/api/files/{ref}/thumbnail"}
         if mime != "text/plain":
             raise HTTPException(
@@ -485,10 +495,7 @@ def _serialize_item(
 
 def _preview_available(item: SearchResult) -> bool:
     return (
-        bool(
-            item.mime_type
-            and (item.mime_type.startswith("image/") or item.mime_type == "text/plain")
-        )
+        item.mime_type in SAFE_PREVIEW_IMAGE_MIMES | {"text/plain"}
         and not item.archive_member
     )
 

@@ -49,6 +49,7 @@ def local_filesystem_tmp_path() -> Iterator[Path]:
 def synthetic_transport(
     *,
     version: str = "4.1.2",
+    mime_type: str = "text/plain",
     redirect_thumbnail: bool = False,
     missing_document: bool = False,
 ) -> tuple[httpx.MockTransport, list[dict[str, Any]]]:
@@ -94,7 +95,7 @@ def synthetic_transport(
                                     "name": "local-note",
                                     "extension": "txt",
                                     "path": "notes",
-                                    "mime": "text/plain",
+                                    "mime": mime_type,
                                     "size": 31,
                                     "thumbnail": 0,
                                     "tag": ["synthetic"],
@@ -440,6 +441,31 @@ def test_search_normalizes_highlights_and_safe_preview(
         assert oversized.status_code == 502
         invalid_ref = await client.get("/api/files/not-a-reference/preview")
         assert invalid_ref.status_code == 404
+
+    run_api(app, scenario)
+
+
+@pytest.mark.parametrize("mime_type", ["image/svg+xml", "text/html"])
+def test_active_content_mime_is_not_available_for_preview(mime_type: str) -> None:
+    transport, requests = synthetic_transport(mime_type=mime_type)
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        search = await client.post(
+            "/api/search",
+            json={"query": "local", "filters": {"index_ids": [INDEX_ID]}},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        item = search.json()["items"][0]
+        assert item["actions"]["preview"] is False
+        preview = await client.get(f"/api/files/{item['ref']}/preview")
+        assert preview.status_code == 415
+        assert not any(request["path"] == f"/f/{DOCUMENT_SID}" for request in requests)
 
     run_api(app, scenario)
 
