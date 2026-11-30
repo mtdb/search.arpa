@@ -207,6 +207,13 @@ checkout because the detector did not resolve the temporary snapshot range.
   pre-GIO original remained, and the post-GIO file remained as the single item
   in private XDG Trash. These runs test process termination, not power loss or
   kernel/storage failure.
+- **A26 — synthetic upstream failure matrix:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run pytest tests/test_sist2_provider.py -q`
+  — **16 passed**. MockTransport cases verify sanitized handling for HTTP 500,
+  redirects, timeout, connection failure, malformed JSON, and incompatible
+  response shapes. They also verify `/fts/d/{sid}` treats only HTTP 404 as
+  absence. These cases are synthetic; the pinned real fixture separately
+  verified SQLite `/status` returns 500 and the adapter refuses redirects.
 - **A29 — isolated user-service lifecycle:**
   `UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run python scripts/verify_user_service.py`
   — passed. The example unit was installed and enabled in a private temporary
@@ -339,7 +346,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A23 | Pass for tested fixture | T observed the real stale ID before refresh, ran the documented pinned scan/index CLI sequence, restarted sist2, and cleared suppression only after real `/fts/d/{sid}` 404. J also verifies the authenticated status API reports pending counts around a synthetic reconciliation case. |
 | A24 | Partial | Synthetic API test restored a trashed fixture path and verified it reappears. Not repeated through a real sist2 rescan. |
 | A25 | Partial | Mock API tests verify login, CSRF, origin and unauthenticated rejection. No full real-origin browser attack suite. |
-| A26 | Partial | Mock tests cover incompatible version; R observed SQLite `/status` 500 and the adapter refuses redirects. Timeout/unreachable/schema cases are not all exercised with the real fixture. |
+| A26 | Partial | The pinned fixture verified SQLite `/status` returns 500 and the adapter refuses redirects. Synthetic MockTransport tests cover 500 sanitization, redirects, timeout, connection failure, malformed JSON, incompatible object/list schemas, and the rule that only document 404 means absent. The failure matrix has not been repeated against the real fixture. |
 | A27 | Not verified | No outbound-network-blocked installed-model inference test; no model is installed. |
 | A28 | Partial | Chromium exercised keyboard search, image gallery controls, shift selection, review cancellation, and the status panel. Narrow viewport, full focus management, and contrast checks remain. |
 | A29 | Pass for isolated systemd user fixture | The example unit was installed/enabled in a private temporary systemd user manager, served health on loopback, survived service restart with its synthetic secret unchanged, stopped cleanly, and auto-started after the private manager restarted. The test used a dummy unreachable upstream and made no sist2 requests. It did not modify or verify the host's actual user manager at login. |

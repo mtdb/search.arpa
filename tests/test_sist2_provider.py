@@ -1,8 +1,17 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
+
+import httpx
 import pytest
 
-from search_arpa.providers.sist2 import make_sid
+from search_arpa.config import Sist2Config
+from search_arpa.providers.sist2 import (
+    Sist2Provider,
+    UpstreamError,
+    make_sid,
+)
 
 
 @pytest.mark.parametrize(
@@ -36,3 +45,136 @@ def test_archive_member_detection_uses_parent_and_archive_path_marker(
     assert sid == "000004d2.00000007"
     assert found_index_id == index_id
     assert found_archive_member is archive_member
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_message"),
+    [
+        ("server-error", "sist2 returned an invalid or unavailable response"),
+        ("redirect", "sist2 returned an unsupported redirect"),
+        ("timeout", "sist2 did not respond before the request timed out"),
+        ("connection-error", "sist2 returned an invalid or unavailable response"),
+        ("invalid-json", "sist2 returned an invalid or unavailable response"),
+        ("invalid-schema", "sist2 returned an incompatible response"),
+    ],
+)
+def test_info_failures_are_sanitized_and_bounded(
+    failure: str, expected_message: str
+) -> None:
+    requested_paths: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requested_paths.append(request.url.path)
+        if failure == "server-error":
+            return httpx.Response(500, content=b"synthetic upstream secret body")
+        if failure == "redirect":
+            return httpx.Response(302, headers={"Location": "http://127.0.0.1:9/i"})
+        if failure == "timeout":
+            raise httpx.ReadTimeout("synthetic timeout detail", request=request)
+        if failure == "connection-error":
+            raise httpx.ConnectError("synthetic connection detail", request=request)
+        if failure == "invalid-json":
+            return httpx.Response(200, content=b"{invalid synthetic json")
+        return httpx.Response(200, json=["unexpected synthetic schema"])
+
+    provider = _provider(respond)
+
+    async def read_info() -> None:
+        try:
+            with pytest.raises(UpstreamError) as error:
+                await provider.info()
+            assert str(error.value) == expected_message
+            assert "synthetic upstream secret body" not in str(error.value)
+            assert "synthetic timeout detail" not in str(error.value)
+            assert "synthetic connection detail" not in str(error.value)
+            assert requested_paths == ["/i"]
+        finally:
+            await provider.close()
+
+    asyncio.run(read_info())
+
+
+@pytest.mark.parametrize(
+    ("response", "expected_message"),
+    [
+        (["not-an-object"], "sist2 returned an incompatible response"),
+        ({"not": "a-list"}, "sist2 returned an incompatible response"),
+    ],
+)
+def test_tag_facets_reject_incompatible_schemas(
+    response: object, expected_message: str
+) -> None:
+    requested_paths: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requested_paths.append(request.url.path)
+        return httpx.Response(200, json=response)
+
+    provider = _provider(respond)
+
+    async def read_tags() -> None:
+        try:
+            with pytest.raises(UpstreamError) as error:
+                await provider.tags()
+            assert str(error.value) == expected_message
+            assert requested_paths == ["/fts/tags"]
+        finally:
+            await provider.close()
+
+    asyncio.run(read_tags())
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected_exists", "expected_message"),
+    [
+        (404, False, None),
+        (500, None, "sist2 returned an invalid or unavailable response"),
+        (302, None, "sist2 returned an unsupported redirect"),
+    ],
+)
+def test_document_exists_only_treats_verified_404_as_missing(
+    status_code: int,
+    expected_exists: bool | None,
+    expected_message: str | None,
+) -> None:
+    requested_paths: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requested_paths.append(request.url.path)
+        return httpx.Response(
+            status_code,
+            headers={"Location": "http://127.0.0.1:9/other"}
+            if status_code == 302
+            else None,
+            json={"message": "synthetic upstream error"}
+            if status_code == 500
+            else None,
+        )
+
+    provider = _provider(respond)
+
+    async def check_document() -> None:
+        try:
+            if expected_message is None:
+                assert await provider.document_exists("00000001.00000002") is (
+                    expected_exists
+                )
+            else:
+                with pytest.raises(UpstreamError) as error:
+                    await provider.document_exists("00000001.00000002")
+                assert str(error.value) == expected_message
+            assert requested_paths == ["/fts/d/00000001.00000002"]
+        finally:
+            await provider.close()
+
+    asyncio.run(check_document())
+
+
+def _provider(
+    respond: Callable[[httpx.Request], httpx.Response],
+) -> Sist2Provider:
+    origin = "http://127.0.0.1:4090"
+    return Sist2Provider(
+        Sist2Config(base_url=origin, allowed_origins=[origin]),
+        transport=httpx.MockTransport(respond),
+    )
