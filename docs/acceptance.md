@@ -78,8 +78,26 @@ UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy \
 uv run pytest tests/integration/test_sist2_contract.py::test_real_overlapping_indices_deduplicate_trash_and_suppress_both_records -q
 ```
 
-`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **38
-passed, 10 skipped**. The skips are opt-in integrations that were not enabled in
+**Archive-member safety contract:** a separate pinned fixture at
+`127.0.0.1:14098` held one generated ZIP with one synthetic text member. The
+real hit had `path: "synthetic-archive.zip#"` and no `_source.parent`; direct
+`/f/{sid}` returned the backing ZIP. The app test passed **1 test**, confirming
+the hit is marked as an archive member, preview/download/thumbnail return 415,
+Trash prepare creates no intent, and the archive bytes are unchanged. The same
+Docker image, mount, HOME/XDG and loopback checks ran before requests. Reproduce
+with:
+
+```sh
+SEARCH_ARPA_ARCHIVE_FIXTURE=1 \
+SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14098 \
+SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-archive-fixture \
+SEARCH_ARPA_SIST2_FIXTURE_ROOT="$FIXTURE" \
+UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy \
+uv run pytest tests/integration/test_sist2_contract.py::test_real_archive_member_is_never_previewed_downloaded_or_trashed -q
+```
+
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **43
+passed, 11 skipped**. The skips are opt-in integrations that were not enabled in
 that general run; the real HTTP and Trash checks listed above were run
 separately. `SEARCH_ARPA_APP_URL=http://127.0.0.1:19873 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts tests/e2e/rendering-safety-mock.spec.ts` passed **2 tests** using mocked API responses and Chromium.
 
@@ -266,7 +284,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A16 | Partial | Synthetic API/filesystem tests confirmed missing and read-only targets are ineligible, while a file disappearing after review receives a per-item refused outcome. A synthetic outside-root sentinel and private Trash remained untouched; no inaccessible real mount was tested. |
 | A17 | Partial | Unit/API tests cover session scoping, expiry, invalid references, idempotent replay, and duplicate-key rejection. No exhaustive forged-token/expired-session real mutation suite. |
 | A18 | Partial | Synthetic resolver tests reject traversal, symlink ancestors/files, and hard links. An API test replaced a selected fixture file with a symlink to an outside synthetic sentinel; commit refused it and preserved the sentinel. Other batch cases remain. |
-| A19 | Partial | Archive members are identified and refused in code. No actual archive or rewritten-URL fixture was tested. |
+| A19 | Partial | A real pinned fixture search returned a synthetic ZIP member with path `synthetic-archive.zip#`; its `/f/{sid}` route served the backing ZIP. The adapter now marks the hit as a member, and the opt-in app test verifies preview, download, and Trash preparation are refused while archive bytes remain unchanged. Nested archives, other formats, and rewritten URLs remain unverified. |
 | A20 | Partial | A synthetic API/filesystem test atomically replaced a reviewed file before commit; the operation was refused and the replacement remained intact. Concurrent replacement at the GIO call boundary remains unverified and is a documented race. |
 | A21 | Pass for tested fixture | The pinned real sist2 fixture indexed one synthetic file under two indexes. The real app returned both hits, deduplicated prepare to one action, performed one GIO Trash move, preserved an outside sentinel, then suppressed both results. Other overlapping mount aliases remain untested. |
 | A22 | Partial | Synthetic recovery tests now cover both sides of the GIO boundary: an actual private-Trash move before app restart and interruption before GIO. Restart marks the item unknown, does not retry, and does not claim success; the pre-GIO file remains. Process termination itself is simulated by durable `processing` state, not an OS-killed app. |

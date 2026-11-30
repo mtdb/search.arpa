@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import time
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -696,3 +697,126 @@ def test_real_overlapping_indices_deduplicate_trash_and_suppress_both_records(
             assert stale.json()["warnings"]
 
     assert sentinel.read_bytes() == sentinel_content
+
+
+def test_real_archive_member_is_never_previewed_downloaded_or_trashed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if os.environ.get("SEARCH_ARPA_ARCHIVE_FIXTURE") != "1":
+        pytest.skip("set SEARCH_ARPA_ARCHIVE_FIXTURE=1 for the isolated archive test")
+    if shutil.which("gio") is None:
+        pytest.skip("GIO is not installed")
+
+    fixture_url = _fixture_url()
+    _verify_container()
+    fixture_root = Path(os.environ["SEARCH_ARPA_SIST2_FIXTURE_ROOT"]).resolve(
+        strict=True
+    )
+    if not (fixture_root / ".search-arpa-synthetic-fixture").is_file():
+        pytest.fail("archive test requires the marked synthetic fixture root")
+    archive_path = fixture_root / "corpus" / "synthetic-archive.zip"
+    archive_before = archive_path.read_bytes()
+    archive_text = b"SYNTHETIC ARCHIVE FIXTURE: archivechildtoken555.\n"
+    with zipfile.ZipFile(archive_path) as archive:
+        if archive.namelist() != ["archive-note.txt"]:
+            pytest.fail("archive fixture must contain only its synthetic note")
+        if archive.read("archive-note.txt") != archive_text:
+            pytest.fail("archive member does not match expected synthetic data")
+
+    info_body, _ = _request("/i")
+    info = json.loads(info_body)
+    index = next(
+        (item for item in info["indices"] if item.get("name") == "synthetic-archive"),
+        None,
+    )
+    if index is None or index.get("root") != FIXTURE_ROOT:
+        pytest.fail(
+            "fixture must expose the synthetic-archive index at /fixture/corpus/"
+        )
+    index_id = int(index["id"])
+
+    app_origin = "http://127.0.0.1:14099"
+    secret = b"synthetic-archive-app-secret-only"
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+    with TemporaryDirectory(
+        prefix=".search-arpa-archive-app-", dir=fixture_root
+    ) as raw:
+        app_root = Path(raw)
+        app_home = app_root / "home"
+        app_data = app_root / "data"
+        app_home.mkdir(mode=0o700)
+        app_data.mkdir(mode=0o700)
+        app = create_app(
+            AppConfig(
+                server=ServerConfig(port=14099, allowed_origins=[app_origin]),
+                sist2=Sist2Config(
+                    base_url=fixture_url,
+                    allowed_origins=[fixture_url],
+                    backend="sqlite",
+                ),
+                filesystem=FilesystemConfig(
+                    index_mappings=[
+                        IndexPathMapping(
+                            index_id=index_id,
+                            upstream_root=FIXTURE_ROOT,
+                            host_root=fixture_root / "corpus",
+                            allow_trash=True,
+                        )
+                    ]
+                ),
+            ),
+            bootstrap_secret=secret,
+            journal_path=app_root / "state" / "operations.sqlite3",
+            trash_environment={
+                "HOME": str(app_home),
+                "XDG_DATA_HOME": str(app_data),
+            },
+        )
+
+        with TestClient(app, base_url=app_origin) as client:
+            login = client.post(
+                "/api/login",
+                json={"secret": secret.decode()},
+                headers={"Origin": app_origin},
+            )
+            assert login.status_code == 200
+            csrf = client.get("/api/session").json()["csrf_token"]
+            headers = {"Origin": app_origin, "X-CSRF-Token": csrf}
+            search = client.post(
+                "/api/search",
+                json={
+                    "query": "archivechildtoken555",
+                    "page_size": 10,
+                    "filters": {"index_ids": [index_id]},
+                },
+                headers=headers,
+            )
+            assert search.status_code == 200
+            items = search.json()["items"]
+            assert len(items) == 1
+            item = items[0]
+            assert item["archive_member"] is True
+            assert item["actions"] == {
+                "preview": False,
+                "download": False,
+                "trash": False,
+            }
+
+            for suffix in ("preview", "download", "thumbnail"):
+                response = client.get(f"/api/files/{item['ref']}/{suffix}")
+                assert response.status_code == 415
+
+            prepared = client.post(
+                "/api/trash/prepare",
+                json={"refs": [item["ref"]]},
+                headers=headers,
+            )
+            assert prepared.status_code == 200
+            review = prepared.json()
+            assert review["eligible_count"] == 0
+            assert review["intent_id"] is None
+            assert review["items"][0]["eligible"] is False
+            assert "archive members" in review["items"][0]["reason"]
+
+            assert not (app_data / "Trash").exists()
+            assert archive_path.read_bytes() == archive_before

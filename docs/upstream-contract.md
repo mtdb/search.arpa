@@ -155,13 +155,18 @@ for files directly under the index root. `name` lacked the extension, which is
 separate in `_source.extension`. Names and paths are sist2-escaped strings; the
 Vue client applies its `strUnescape` helper.
 
-An archive child is marked by the presence of `_source.parent` in the original
-client. `/f/{sid}` resolves parent links to the root document and serves the
-backing archive. It therefore cannot authorize Trash of that file. The fixture
-did not include an archive, rewrite URL, authentication, or multiple index, so
-those cases remain unverified. The ID and relative path identify a record only;
-host filesystem access still requires a separately configured trusted mapping
-and current filesystem identity checks.
+The pinned 4.1.2 ZIP fixture showed two archive-child signals: the original
+client uses `_source.parent` when present, while a real extracted member had no
+`parent` field and instead reported `path: "synthetic-archive.zip#"`. Its
+`/fts/d/{sid}` response retained that path, and `/f/{sid}` returned the ZIP
+bytes (`application/zip`), not the member bytes. The adapter therefore treats
+either a `parent` field or `#` in the sist2 path as an archive member and
+refuses its preview, download, and Trash preparation. This may conservatively
+disable a regular path containing `#`; nested archives and other archive
+formats remain unverified. Rewritten URLs and authentication were also not
+included. The ID and relative path identify a record only; host filesystem
+access still requires a separately configured trusted mapping and current
+filesystem identity checks.
 
 SQLite search supports `score`, `size`, `mtime`, `random`, `name`, and
 `embedding` sort values in the parser. Observed request fields include `paths`,

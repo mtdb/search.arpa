@@ -235,7 +235,9 @@ def make_sid(hit: dict[str, Any]) -> tuple[str, int, bool]:
     if decimal_id >> 32 != index_id or not (0 <= index_id <= 0xFFFFFFFF):
         raise UpstreamError("sist2 returned an inconsistent document identifier")
     sid = f"{index_id:08x}.{document_id:08x}"
-    return sid, index_id, "parent" in source
+    path = source.get("path")
+    archive_member = "parent" in source or (isinstance(path, str) and "#" in path)
+    return sid, index_id, archive_member
 
 
 def encode_ref(claims: ReferenceClaims, key: bytes) -> str:

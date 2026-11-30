@@ -28,8 +28,10 @@ unmet.
   uses `/i` for capabilities instead of presenting that route as health.
 - The tested thumbnail endpoint returned WebP bytes with a JPEG content type.
   The adapter checks the magic bytes and returns `image/webp` to the browser.
-- Archive members and upstream redirects are refused for preview/download.
-  Archive-specific behavior was not exercised against a fixture.
+- The pinned fixture verified ZIP-member detection through sist2's `#` path
+  marker even when `_source.parent` was absent; preview, download, thumbnail and
+  Trash preparation refuse that record. Nested archives, other archive formats,
+  and rewritten-URL responses remain unverified. Upstream redirects are refused.
 - Trash is disabled in normal app runs because the full M3 safety acceptance
   set has not passed. The isolated pinned fixture test locally opts in to
   exercise two-stage GIO movement against a private synthetic XDG Trash. There
