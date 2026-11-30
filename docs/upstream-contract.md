@@ -400,13 +400,58 @@ synthetic bootstrap secret under `state/search.arpa/`, and a private
 Host mappings are refused for an index whose `/i` metadata contains a non-empty
 `rewriteUrl`, even if the configured root matches. This is covered by a
 synthetic API test with both absolute and path-relative rewrite values. It does
-not verify app behavior for actual rewritten media serving. A separate fixture
-pinned to the same image returned an actual 308 from `/f/{sid}` when its
-synthetic index was created with `--rewrite-url`; the direct HTTP probe did not
-follow its synthetic Location value. The ordinary 4.1.2 fixture reported
-`rewriteUrl: ""`.
-Upstream redirects remain refused, and no rewrite URL is used as filesystem
-authority.
+not use the URL as filesystem authority. An app-level integration test against
+a pinned rewritten fixture verified that a real `/f/{sid}` 308 becomes a
+sanitized preview error, the synthetic Location listener receives no request,
+and Trash capability remains unavailable even with the test-only mutation gate
+enabled. The ordinary 4.1.2 fixture reported `rewriteUrl: ""`.
+
+To reproduce the app-level redirect check, create a unique marked synthetic
+fixture and index it with the pinned image:
+
+```sh
+FIXTURE=/tmp/search-arpa-rewrite-media-app-fixture-20261130
+mkdir -p "$FIXTURE"/{corpus,indexes,home,xdg-config,xdg-cache,xdg-state}
+chmod 700 "$FIXTURE" "$FIXTURE"/{corpus,indexes,home,xdg-config,xdg-cache,xdg-state}
+printf 'SYNTHETIC rewritten media fixture. token rewrite-media-628.\n' > "$FIXTURE/corpus/synthetic-note.txt"
+touch "$FIXTURE/.search-arpa-fixture-marker"
+docker run --rm --network none --read-only --tmpfs /tmp \
+  -e HOME=/fixture/home -e XDG_CONFIG_HOME=/fixture/xdg-config \
+  -e XDG_CACHE_HOME=/fixture/xdg-cache -e XDG_STATE_HOME=/fixture/xdg-state \
+  -v "$FIXTURE:/fixture" \
+  sist2app/sist2@sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99 \
+  scan --threads 1 --rewrite-url http://127.0.0.1:14155/redirected/ \
+  --name synthetic-rewritten --output /fixture/indexes/main.sist2 /fixture/corpus
+docker run --rm --network none --read-only --tmpfs /tmp \
+  -e HOME=/fixture/home -e XDG_CONFIG_HOME=/fixture/xdg-config \
+  -e XDG_CACHE_HOME=/fixture/xdg-cache -e XDG_STATE_HOME=/fixture/xdg-state \
+  -v "$FIXTURE:/fixture" \
+  sist2app/sist2@sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99 \
+  sqlite-index --search-index /fixture/indexes/search.sist2 /fixture/indexes/main.sist2
+docker run -d --name search-arpa-rewrite-media-app-20261130 --restart=no \
+  -p 127.0.0.1:14154:4090 --read-only --tmpfs /tmp \
+  -e HOME=/fixture/home -e XDG_CONFIG_HOME=/fixture/xdg-config \
+  -e XDG_CACHE_HOME=/fixture/xdg-cache -e XDG_STATE_HOME=/fixture/xdg-state \
+  -v "$FIXTURE:/fixture" \
+  sist2app/sist2@sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99 \
+  web --bind 0.0.0.0:4090 --search-index /fixture/indexes/search.sist2 \
+  /fixture/indexes/main.sist2
+```
+
+Before testing, verify the unique container's pinned digest, sole fixture
+mount, exact loopback port, and fixture-local HOME/XDG directories. Then run:
+
+```sh
+SEARCH_ARPA_REWRITE_FIXTURE_URL=http://127.0.0.1:14154 \
+SEARCH_ARPA_REWRITE_FIXTURE_CONTAINER=search-arpa-rewrite-media-app-20261130 \
+SEARCH_ARPA_REWRITE_FIXTURE_ROOT="$FIXTURE" \
+UV_CACHE_DIR=/tmp/search-arpa-uv-cache \
+uv run pytest tests/integration/test_sist2_rewrite_guard.py -q
+```
+
+The test binds a synthetic HTTP listener on `127.0.0.1:14155` and asserts it
+receives no requests. It uses no Trash commit endpoint. Tear down only the named
+container and the unique fixture directory after the run.
 
 The API integration check used:
 
