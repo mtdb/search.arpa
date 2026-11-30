@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote
@@ -114,6 +115,40 @@ def test_rejects_hard_links(
             mapping,
             relative_directory="",
             name="one",
+            extension="txt",
+        )
+
+
+@pytest.mark.parametrize("component", ["directory", "file"])
+def test_rejects_paths_crossing_a_filesystem_boundary(
+    mapped_root: tuple[IndexPathMapping, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    component: str,
+) -> None:
+    mapping, root = mapped_root
+    nested = root / "nested"
+    nested.mkdir(mode=0o700)
+    target = nested / "note.txt"
+    target.write_text("synthetic boundary target\n", encoding="utf-8")
+    root_device = root.stat().st_dev
+    boundary = nested if component == "directory" else target
+    mode = stat.S_IFDIR | 0o700 if component == "directory" else stat.S_IFREG | 0o600
+    real_lstat = Path.lstat
+
+    def lstat(path: Path) -> os.stat_result:
+        if path == boundary:
+            return os.stat_result(
+                (mode, 0, root_device + 1, 1, os.getuid(), os.getgid(), 0, 0, 0, 0)
+            )
+        return real_lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+
+    with pytest.raises(UnsafeTargetError, match="filesystem boundary"):
+        map_regular_file(
+            mapping,
+            relative_directory="nested" if component == "file" else "nested/child",
+            name="note",
             extension="txt",
         )
 
