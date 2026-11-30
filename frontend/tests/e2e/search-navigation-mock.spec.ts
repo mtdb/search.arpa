@@ -119,6 +119,50 @@ test("keeps search controls within a 375px viewport", async ({
   });
 });
 
+test("keeps visible search text at WCAG AA contrast on white", async ({
+  page,
+}) => {
+  await installDelayedSearch(page);
+  await signIn(page);
+  const search = page.getByLabel("Search local files");
+  await search.fill("coast");
+  await search.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "coast-result.txt" }),
+  ).toBeVisible();
+
+  const textColors = await page.evaluate(() => {
+    const selectors = [".result-title", ".metadata", "footer"];
+    return selectors.map((selector) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error(`missing rendered element: ${selector}`);
+      const [red, green, blue] =
+        getComputedStyle(element)
+          .color.match(/\d+/g)
+          ?.slice(0, 3)
+          .map(Number) ?? [];
+      const channels = [red, green, blue].map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045
+          ? value / 12.92
+          : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      const luminance =
+        0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+      return {
+        selector,
+        contrast: 1.05 / (luminance + 0.05),
+      };
+    });
+  });
+  for (const textColor of textColors) {
+    expect(
+      textColor.contrast,
+      `${textColor.selector} contrast`,
+    ).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
 async function installDelayedSearch(
   page: import("@playwright/test").Page,
   models: {
