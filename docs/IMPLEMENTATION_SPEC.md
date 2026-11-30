@@ -3,15 +3,19 @@
 **Status:** implementation-ready proposal, subject to the upstream compatibility gate  
 **Audience:** Codex or another autonomous software engineering agent  
 **Target:** single-user Linux desktop, local-first web application  
-**Revision:** 1.1 — November 30, 2026
+**Revision:** 1.2 — November 30, 2026
 
 ## 1. Mission and instructions to the implementation agent
 
 Build `search.arpa`, a fast, beautiful, minimal personal search engine and file-management interface powered by an existing sist2 installation. Think of the early Google homepage and search results, combined with a modern image gallery and safe desktop file actions. The owner already runs sist2 successfully. Do not replace it, fork it, or require the owner to rebuild their index just to use this application.
 
-Deliver a working repository, not another plan, a mock-only UI, or a pile of scaffolding. Work in small verified vertical slices. Investigate the exact installed upstream version before writing adapters; record evidence and pin the tested version. Never invent upstream endpoints, request fields, response fields, document identifiers, supported query semantics, or model assets. Where this specification proposes an internal API, implement that API yourself; do not confuse it with sist2's internal HTTP API.
+Deliver a working repository, not another plan, a mock-only UI, or a pile of scaffolding. Work in small verified vertical slices. Investigate and pin the upstream release used by the disposable fixture before writing adapters; record the evidence and tested version. Never invent upstream endpoints, request fields, response fields, document identifiers, supported query semantics, or model assets. Where this specification proposes an internal API, implement that API yourself; do not confuse it with sist2's internal HTTP API.
 
 Safety is a release gate: develop and test destructive operations against synthetic files in a disposable directory, never against the owner's actual indexed files. Do not launch rescans, change configuration, install system packages, alter `/etc/hosts`, or perform operations on production data without explicit owner authorization. Do not claim a test passed unless it ran. If real upstream or graphical desktop integration cannot be exercised, report that as unverified and keep the affected feature disabled by default.
+
+**Development data boundary:** Do not connect to, discover, inspect, query, scan, or use the owner's existing sist2 service, indexes, configuration, credentials, personal files, or model assets, even read-only. Do not use existing localhost services as fixtures. Create a separate pinned sist2 instance with a synthetic corpus, isolated indexes, configuration, ports and temporary HOME/XDG directories; verify that its paths and endpoint belong to the fixture before testing. Use only synthetic or appropriately licensed assets and synthetic credentials, including in screenshots, logs, captures, tests and documentation. Never copy personal data into the repository or artifacts. Owner-provided production connection details alone do not authorize accessing that instance during implementation; any future access requires a separate explicit instruction. Provide setup instructions so the owner can independently connect their instance later.
+
+If provisioning a real disposable fixture or an optional dependency is blocked, continue independent implementation using clearly labeled synthetic mocks and available public upstream evidence. Record the blocker and reproduce steps; do not claim the real integration gate passed, enable unverified mutations, or call the release fully accepted. Do not stop the whole project solely because personal data or the owner's instance is unavailable.
 
 Follow the existing root `AGENTS.md`, `pyproject.toml` and quality gates throughout implementation. Use feature branches, commits and the required full gate; do not replace existing rules. Apply deterministic RepoWise health, security and doc-drift checks to Python and frontend changes.
 
@@ -33,7 +37,7 @@ Prefer the simplest working solution. Build a modular monolith, not microservice
 ### 2.2 MVP must include
 
 1. Minimal homepage, textual search, results, image gallery and keyboard-friendly navigation.
-2. Real sist2 HTTP integration, capability detection and an explicit supported-version contract. SQLite/FTS is the first target; if the owner uses Elasticsearch, verify and implement that adapter first instead. Do not migrate the owner's backend automatically.
+2. Real sist2 HTTP integration, capability detection and an explicit supported-version contract. SQLite/FTS is the first target using the disposable fixture. Add an Elasticsearch adapter only after its contract is independently verified with a disposable fixture. Do not migrate the owner's backend automatically.
 3. Search controls, stable pagination, safe snippets, metadata, thumbnails, read-only previews and download/open-in-browser for supported files.
 4. CLIP text-to-image query support when an appropriate model is installed. The non-ML search path must work without CLIP or any model download.
 5. Selection and a two-step batch Trash operation on eligible regular files. No irreversible delete endpoint.
@@ -47,7 +51,7 @@ Building an indexer, directly accessing or mutating sist2 SQLite files, a new ve
 
 ## 3. Upstream investigation — mandatory Gate 0
 
-Start with the owner's actual sist2 version and configuration if provided. Otherwise create a disposable supported release fixture and document how the owner can provide the running instance URL and version. Prefer release tags and immutable commits over `master` in implementation notes.
+Create a disposable fixture from a supported sist2 release pinned to an immutable version or commit. Use its own synthetic corpus, index and configuration, and document reproducible setup and teardown. Never connect to the owner's instance to discover its version or configuration. Prefer release tags and immutable commits over `master` in implementation notes.
 
 Read the upstream repository, documentation, release notes, HTTP router (`src/web/serve.c`), matching request parsing/query code, and the original Vue client's API calls, state, search builders and ONNX code under `sist2-vue/`. Use the original UI's network requests on a synthetic fixture to establish request/response parity. Review the CLIP user script and its model metadata. Verify whether model/tokenizer assets are bundled or externally loaded. Do not expose actual document content in captured traffic or commit production captures.
 
@@ -66,9 +70,9 @@ Public-source observations at specification time (not a tested contract for the 
 
 The current upstream source conditionally exposes scan-root information in debug builds. Treat the root as unavailable/untrusted for authorization. Configure host path mappings explicitly, especially for Docker volumes. The original file-serving route can redirect via `rewrite_url` or resolve archive members; neither behavior grants authority to delete the backing file.
 
-Deliver `docs/upstream-contract.md` containing installed/tested version and commit, backend, route/method/body/response examples with synthetic data, ID composition and encoding, sort and cursor behavior, exact totals availability, filters, document lookup, root and relative path semantics, archive/member detection, auth, model dimensions/tokenizer/normalization, index refresh behavior, known gaps, and upstream source permalinks. Include a small reproducible fixture and contract tests. Record the license of any reused code/assets/models; sist2 core is GPL-3.0, so prefer independently implemented adapters based on protocol behavior over copying code. If copying is needed, assess obligations and preserve required notices before distribution.
+Deliver `docs/upstream-contract.md` containing fixture-tested version and commit, backend, route/method/body/response examples with synthetic data, ID composition and encoding, sort and cursor behavior, exact totals availability, filters, document lookup, root and relative path semantics, archive/member detection, auth, model dimensions/tokenizer/normalization, index refresh behavior, known gaps, and upstream source permalinks. Include a small reproducible fixture and contract tests. Record the license of any reused code/assets/models; sist2 core is GPL-3.0, so prefer independently implemented adapters based on protocol behavior over copying code. If copying is needed, assess obligations and preserve required notices before distribution.
 
-**Gate 0 exit:** actual HTTP search and one document lookup/preview work against a disposable real index. Verify the minimum safe path-resolution fields before enabling any file action. If the API cannot reliably distinguish archive members or determine file identity/path, keep mutations unavailable for those records. If the installed version cannot be tested, ship a read-only mode with a clear compatibility warning, not speculative destructive support.
+**Gate 0 exit:** actual HTTP search and one document lookup/preview work against a disposable real index. Verify the minimum safe path-resolution fields before enabling any file action. If the API cannot reliably distinguish archive members or determine file identity/path, keep mutations unavailable for those records. Versions and configurations not verified against a disposable fixture require a clear compatibility warning and read-only defaults, not speculative destructive support.
 
 ## 4. Architecture
 
@@ -445,7 +449,7 @@ Publish actual measurements in `docs/benchmarks.md`: hardware, OS, versions, bac
 - Set up app factory, configuration, session/security middleware, login secret bootstrap, HTTP adapter and frontend build. Decide and document how built frontend assets are included in the uv-built installation; verify a clean installation serves them without a production Node process.
 - Implement homepage, result list, filters, cursor pagination, metadata and safe media routes.
 - Connect UI to real backend, not mock data. Add error and compatibility states and tests.
-- **Exit:** A01–A09 and relevant security tests pass in the actual fixture; owner can search through the minimal UI.
+- **Exit:** A01–A09 and relevant security tests pass in the disposable fixture; synthetic documents can be searched through the minimal UI.
 
 ### M2 — Visual search and gallery
 
@@ -479,7 +483,7 @@ After MVP feedback, consider integrated restore with exact Trash object tracking
 
 ## 17. Upstream references and verification notes
 
-The following are public documentation/source references checked during preparation; the implementation agent must pin and test the installed version. Links to master are discovery starting points, not a stable API promise.
+The following are public documentation/source references checked during preparation; the implementation agent must pin and test the disposable fixture version. Links to master are discovery starting points, not a stable API promise.
 
 - sist2 repository and backend comparison: https://github.com/sist2app/sist2
 - Releases: https://github.com/sist2app/sist2/releases
@@ -494,4 +498,4 @@ The following are public documentation/source references checked during preparat
 - RFC 8375 (home.arpa): https://www.rfc-editor.org/info/rfc8375/
 - RFC 6761 (localhost and special-use names): https://www.rfc-editor.org/info/rfc6761/
 
-Preparation did not run sist2, access the owner's installed indexes, validate exact HTTP request schemas, execute CLIP, or test Trash on the owner's machine. Those are explicit implementation gates. React/FastAPI, SQLite-first preference, local session, Trash-only deletion, manual refresh default, and default loopback port are proposed implementation choices made to keep the application small and safe; the owner can revise them before implementation. The name search.arpa and early-Google-inspired minimalism are product requirements.
+Preparation did not run sist2, access the owner's installed indexes, validate exact HTTP request schemas, execute CLIP, or test Trash. HTTP, CLIP and Trash verification are implementation gates to be exercised with isolated fixtures, not with the owner's data. React/FastAPI, SQLite-first preference, local session, Trash-only deletion, manual refresh default, and default loopback port are proposed implementation choices made to keep the application small and safe; the owner can revise them before implementation. The name search.arpa and early-Google-inspired minimalism are product requirements.
