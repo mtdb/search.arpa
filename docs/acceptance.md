@@ -58,8 +58,8 @@ buffering the whole file in application memory; if an upstream omits its length
 and exceeds the cap mid-transfer, the response is terminated after streaming
 has begun. The fixture was removed after the check.
 
-`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **28
-passed, 7 skipped**. The skips are opt-in integrations that were not enabled in
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **30
+passed, 9 skipped**. The skips are opt-in integrations that were not enabled in
 that general run; the real HTTP and Trash checks listed above were run
 separately. `SEARCH_ARPA_APP_URL=http://127.0.0.1:19873 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts tests/e2e/rendering-safety-mock.spec.ts` passed **2 tests** using mocked API responses and Chromium.
 
@@ -225,14 +225,14 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A02 | Partial | R found synthetic content and filename terms; real app browser search previously passed. Snippet matching is verified only for the fixture phrase. |
 | A03 | Pass for tested fixture | The pinned sist2 `4.1.2` SQLite fixture scanned a generated PNG with `--ocr-images --ocr-lang eng`; real `/fts/search` found its synthetic OCR word `orange` with `searchInPath: false` (covered by both recorded real contract runs). PDF OCR remains unverified. |
 | A04 | Partial | Real app/upstream fixture returned the accented term and embedded-quote phrase and safely returned no results for an unterminated quote. Other punctuation, accents, and syntax edge cases remain. |
-| A05 | Partial | Real app/upstream fixture verified index, MIME, relative path, inclusive byte-size, and Unix-second date filters. Tag/PII filtering and other path forms remain unverified. |
+| A05 | Partial | Real app/upstream fixture verified index, MIME, relative path, inclusive byte-size, and Unix-second date filters. Synthetic API coverage confirms generic tags map to sist2's `tags` filter; real tag data and other path forms remain unverified. |
 | A06 | Partial | Real app/upstream fixture paged three equal-size records without loss or duplication on an unchanged index. Concurrent-index pagination remains unverified. |
 | A07 | Partial | Synthetic Chromium coverage forces a late response after cancellation and verifies no stale overwrite; Back/Forward restores query and index-filter URL state. Real sist2-backed browser navigation remains unverified. |
 | A08 | Partial | R verified file metadata, exact text preview, original bytes, attachment disposition, normal and suffix ranges through the real app and pinned fixture; unsatisfiable/multi-range requests return 416. The app forwards bounded chunks and rejects an oversized declared length before sending a response. Other content types remain unverified. |
 | A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Synthetic API tests reject `text/html` and `image/svg+xml` previews without requesting original bytes. Real sist2-backed browser rendering remains unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic unit tests reject missing token IDs and any model output that is not finite and 512-dimensional. No real checkpoint or asset parity test is available. |
-| A12 | Not verified | No PII plugin fixture or present/absent PII-tag coverage. |
+| A12 | Not verified | Synthetic API coverage confirms generic tag-filter mapping, but no PII plugin fixture or present/absent PII-tag coverage has been run. Missing tags must continue to mean unknown detection coverage. |
 | A13 | Partial | Real-app Chromium shift-selected 10 synthetic results. Mock-only Chromium covers select-page, deselect and resetting selection on an All-to-Documents mode change. Other filter/sort reset paths and real-app select-page/mode coverage remain incomplete. |
 | A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
@@ -263,7 +263,7 @@ The wrapper's actual scan/index/reload behavior must be configured and verified
 by the owner; this extension does not upgrade A23 beyond the disposable real
 fixture result above.
 
-The latest streamed-download commit was checked in a clean temporary clone
+The latest feature commit was checked in a clean temporary clone
 with `PATH="/home/mauricio/.local/share/pnpm/bin:/home/mauricio/.local/bin:$PATH"
 UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_PROJECT_ENVIRONMENT=/home/mauricio/Projects/search_arpa/.venv
 UV_LINK_MODE=copy ./scripts/quality.sh --full --base main`. All **11 checks

@@ -390,7 +390,10 @@ def test_search_normalizes_highlights_and_safe_preview(
         csrf = await login(client)
         response = await client.post(
             "/api/search",
-            json={"query": "local phrase", "filters": {"index_ids": [INDEX_ID]}},
+            json={
+                "query": "local phrase",
+                "filters": {"index_ids": [INDEX_ID], "tags": ["synthetic"]},
+            },
             headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
         )
         assert response.status_code == 200
@@ -408,6 +411,7 @@ def test_search_normalizes_highlights_and_safe_preview(
         )
         assert upstream_search["body"]["query"] == '"local phrase"'
         assert upstream_search["body"]["indexIds"] == [INDEX_ID]
+        assert upstream_search["body"]["tags"] == ["synthetic"]
 
         reference = data["items"][0]["ref"]
         preview = await client.get(f"/api/files/{reference}/preview")
