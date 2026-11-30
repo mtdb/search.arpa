@@ -108,7 +108,7 @@ and [`web_fts.c`](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e
 | `/status` | `GET`, HTTP 500 with SQLite in this fixture. In this version the implementation calls the Elasticsearch status helper even when SQLite search is selected. Do not use it as SQLite health. |
 | `/fts/search` | `POST` JSON, HTTP 200. The original client sends fields such as `pageSize`, `sort`, optional `query`, `fetchAggregations`, `highlight`, `highlightContextSize`, `searchInPath`, filters, and cursor `after`. |
 | `/fts/d/{sid}` | `GET`, HTTP 200 for the tested document and JSON metadata body. Requires the exact composite ID described below; the decimal `_id` used directly returns 404. |
-| `/f/{sid}` | `GET`, HTTP 200 for the tested synthetic text and image originals. Text response had `Accept-Ranges: bytes`, `Cache-Control: no-store`, inline disposition, and the correct text MIME. A fresh pinned fixture returned HTTP 206 and exact `Content-Range`/body for `Range: bytes=0-8`. Do not follow redirects for untrusted rewrites. |
+| `/f/{sid}` | `GET`, HTTP 200 for the tested synthetic text and image originals. Text response had `Accept-Ranges: bytes`, `Cache-Control: no-store`, inline disposition, and the correct text MIME. A fresh pinned fixture returned HTTP 206 and exact `Content-Range`/body for `Range: bytes=0-8`. A separate pinned fixture scanned with `--rewrite-url http://127.0.0.1:14155/redirected/` returned HTTP 308 and `Location: http://127.0.0.1:14155/redirected//synthetic-note.txt`; the request did not follow that Location. Do not follow redirects for untrusted rewrites. |
 | `/t/{sid}` | `GET`, HTTP 200 for the generated JPEG thumbnail. Release 4.1.2 returned a WebP (`RIFF` magic) body while labeling it `Content-Type: image/jpeg`; validate/sniff bytes or normalize MIME in the application. |
 | `/fts/mimetypes`, `/fts/dateRange`, `/fts/tags` | Source and original client establish `GET`; not required for the initial lexical slice. |
 | `/fts/paths`, `/fts/suggestTags` | Source and original client establish `POST`; paths takes JSON fields including `indexId`, `minDepth`, `maxDepth`, and optional `prefix`; tag suggestions takes a JSON string prefix. |
@@ -400,8 +400,13 @@ synthetic bootstrap secret under `state/search.arpa/`, and a private
 Host mappings are refused for an index whose `/i` metadata contains a non-empty
 `rewriteUrl`, even if the configured root matches. This is covered by a
 synthetic API test with both absolute and path-relative rewrite values. It does
-not verify actual rewritten media serving or redirects; upstream redirects
-remain refused, and no rewrite URL is used as filesystem authority.
+not verify app behavior for actual rewritten media serving. A separate fixture
+pinned to the same image returned an actual 308 from `/f/{sid}` when its
+synthetic index was created with `--rewrite-url`; the direct HTTP probe did not
+follow its synthetic Location value. The ordinary 4.1.2 fixture reported
+`rewriteUrl: ""`.
+Upstream redirects remain refused, and no rewrite URL is used as filesystem
+authority.
 
 The API integration check used:
 
