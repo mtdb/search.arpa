@@ -10,6 +10,7 @@ import shutil
 import sys
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -29,6 +30,7 @@ from search_arpa.config import (
 )
 from search_arpa.journal import JournalItem, TrashJournal
 from search_arpa.main import create_app
+from search_arpa.trash import map_regular_file, send_to_desktop_trash
 
 APP_ORIGIN = "http://127.0.0.1:18765"
 SIST2_ORIGIN = "http://127.0.0.1:14091"
@@ -983,3 +985,102 @@ def test_overlapping_synthetic_indexes_trash_one_file_and_suppress_both_hits(
 
     run_api(app, scenario)
     assert outside.read_text(encoding="utf-8") == "synthetic outside sentinel\n"
+
+
+@pytest.mark.parametrize("after_gio", [False, True])
+def test_restart_with_interrupted_synthetic_operation_never_retries_or_claims_success(
+    local_filesystem_tmp_path: Path,
+    after_gio: bool,
+) -> None:
+    if shutil.which("gio") is None:
+        pytest.skip("GIO is not installed")
+    if os.getuid() == 0:
+        pytest.skip("Trash integration must run as an unprivileged user")
+
+    tmp_path = local_filesystem_tmp_path
+    (tmp_path / ".search-arpa-synthetic-fixture").touch()
+    root = tmp_path / "mapped-root"
+    root.mkdir(mode=0o700)
+    target = root / "interrupted-note.txt"
+    expected_content = b"Synthetic post-GIO crash window only\n"
+    target.write_bytes(expected_content)
+    home = tmp_path / "home"
+    xdg_data_home = tmp_path / "xdg-data"
+    home.mkdir(mode=0o700)
+    xdg_data_home.mkdir(mode=0o700)
+    trash_environment = {"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)}
+    mapping = IndexPathMapping(
+        index_id=INDEX_ID,
+        upstream_root="/fixture/corpus/",
+        host_root=root,
+        allow_trash=True,
+    )
+    selected = map_regular_file(
+        mapping,
+        relative_directory="",
+        name="interrupted-note",
+        extension="txt",
+    )
+    journal_path = tmp_path / "state" / "operations.sqlite3"
+    journal = TrashJournal(journal_path)
+    session_id = "synthetic-crash-window-session"
+    identity = asdict(selected.identity)
+    intent_id = journal.create_intent(
+        session_id,
+        [
+            JournalItem(
+                index_id=INDEX_ID,
+                relative_path=selected.relative_path,
+                identity=identity,
+                item={
+                    "sid": DOCUMENT_SID,
+                    "ref": "synthetic-crash-window-reference",
+                    "name": "interrupted-note.txt",
+                    "display_path": "interrupted-note.txt",
+                    "local_path": str(target),
+                    "size_bytes": len(expected_content),
+                },
+            )
+        ],
+    )
+    journal.begin_commit(intent_id, session_id, "synthetic-crash-idempotency-key")
+    journal.mark_processing(intent_id, 0)
+
+    trash_root = xdg_data_home / "Trash"
+    if after_gio:
+        # Model a process exit after GIO but before its journal outcome is saved.
+        send_to_desktop_trash(selected, environment=trash_environment)
+        assert not target.exists()
+        trashed_files = list((trash_root / "files").iterdir())
+        assert len(trashed_files) == 1
+        assert trashed_files[0].read_bytes() == expected_content
+    else:
+        # Model a process exit after marking processing but before invoking GIO.
+        assert target.read_bytes() == expected_content
+        assert not trash_root.exists()
+
+    for _ in range(2):
+        app = create_app(
+            trash_app_config(root),
+            bootstrap_secret=BOOTSTRAP_SECRET,
+            upstream_transport=synthetic_transport()[0],
+            journal_path=journal_path,
+            trash_environment=trash_environment,
+        )
+
+        async def scenario(
+            _client: httpx.AsyncClient, current_app: FastAPI = app
+        ) -> None:
+            recovered = current_app.state.journal.get_batch(intent_id, session_id)
+            assert recovered.status == "unknown"
+            assert recovered.items[0]["outcome"] == "unknown"
+            assert recovered.items[0]["reason"] == "interrupted operation"
+
+        run_api(app, scenario)
+        if after_gio:
+            current_files = list((trash_root / "files").iterdir())
+            assert current_files == trashed_files
+            assert current_files[0].read_bytes() == expected_content
+        else:
+            assert target.read_bytes() == expected_content
+            assert not trash_root.exists()

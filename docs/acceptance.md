@@ -78,7 +78,7 @@ UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy \
 uv run pytest tests/integration/test_sist2_contract.py::test_real_overlapping_indices_deduplicate_trash_and_suppress_both_records -q
 ```
 
-`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **36
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **38
 passed, 10 skipped**. The skips are opt-in integrations that were not enabled in
 that general run; the real HTTP and Trash checks listed above were run
 separately. `SEARCH_ARPA_APP_URL=http://127.0.0.1:19873 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts tests/e2e/rendering-safety-mock.spec.ts` passed **2 tests** using mocked API responses and Chromium.
@@ -184,6 +184,13 @@ checkout because the detector did not resolve the temporary snapshot range.
   checked pre-refresh `/fts/d/{sid}` HTTP 200, ran the pinned CLI's incremental
   `scan` and `sqlite-index`, restarted the disposable container, then verified
   a real 404 cleared stale suppression. The normal app keeps Trash disabled.
+- **A22 — interruption recovery around synthetic GIO:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_restart_with_interrupted_synthetic_operation_never_retries_or_claims_success -q`
+  — 2 passed. The first case restarted after marking an item `processing` but
+  before GIO; the second performed a real GIO move of only a marked synthetic
+  file before app startup recovery. Both recovered as `unknown` without retry;
+  the second retained exactly one private Trash item. This simulates the durable
+  crash window and does not kill an OS process.
 - **E — browser reconciliation state:**
   `SEARCH_ARPA_APP_URL=http://127.0.0.1:53471`
   `SEARCH_ARPA_TEST_SECRET_FILE="$APP_ROOT/state/search.arpa/bootstrap-secret"`
@@ -262,7 +269,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A19 | Partial | Archive members are identified and refused in code. No actual archive or rewritten-URL fixture was tested. |
 | A20 | Partial | A synthetic API/filesystem test atomically replaced a reviewed file before commit; the operation was refused and the replacement remained intact. Concurrent replacement at the GIO call boundary remains unverified and is a documented race. |
 | A21 | Pass for tested fixture | The pinned real sist2 fixture indexed one synthetic file under two indexes. The real app returned both hits, deduplicated prepare to one action, performed one GIO Trash move, preserved an outside sentinel, then suppressed both results. Other overlapping mount aliases remain untested. |
-| A22 | Partial | Journal unit tests recover in-flight work conservatively. No real process crash around the GIO boundary and restart test. |
+| A22 | Partial | Synthetic recovery tests now cover both sides of the GIO boundary: an actual private-Trash move before app restart and interruption before GIO. Restart marks the item unknown, does not retry, and does not claim success; the pre-GIO file remains. Process termination itself is simulated by durable `processing` state, not an OS-killed app. |
 | A23 | Pass for tested fixture | T observed the real stale ID before refresh, ran the documented pinned scan/index CLI sequence, restarted sist2, and cleared suppression only after real `/fts/d/{sid}` 404. J also verifies the authenticated status API reports pending counts around a synthetic reconciliation case. |
 | A24 | Partial | Synthetic API test restored a trashed fixture path and verified it reappears. Not repeated through a real sist2 rescan. |
 | A25 | Partial | Mock API tests verify login, CSRF, origin and unauthenticated rejection. No full real-origin browser attack suite. |
