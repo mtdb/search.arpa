@@ -1,0 +1,214 @@
+import fs from "node:fs";
+import { expect, test } from "@playwright/test";
+
+const appUrl = process.env.SEARCH_ARPA_APP_URL ?? "http://127.0.0.1:18766";
+const secretFile = process.env.SEARCH_ARPA_TEST_SECRET_FILE;
+const trashEnabled = process.env.SEARCH_ARPA_E2E_TRASH_ENABLED === "1";
+
+function localOrigin(value: string): boolean {
+  const parsed = new URL(value);
+  return parsed.protocol === "http:" && parsed.hostname === "127.0.0.1";
+}
+
+function readSecret(): string {
+  if (!secretFile)
+    throw new Error("set SEARCH_ARPA_TEST_SECRET_FILE for E2E login");
+  return fs.readFileSync(secretFile, "utf8");
+}
+
+test.beforeAll(() => {
+  if (!localOrigin(appUrl))
+    throw new Error("E2E tests require a loopback app URL");
+  if (!secretFile)
+    throw new Error("set SEARCH_ARPA_TEST_SECRET_FILE for E2E login");
+  if (!fs.existsSync(secretFile))
+    throw new Error("the synthetic app secret file does not exist");
+});
+
+test("searches the synthetic text fixture with keyboard input", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await search.fill("coast");
+  await search.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "coast-notes.txt" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/hidden beach photo described in words/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByLabel("Index").selectOption({ label: "synthetic-main" });
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(
+    page.getByRole("button", { name: "coast-notes.txt" }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("shows a generated image in the gallery", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await search.fill("synthetic");
+  await page.getByRole("button", { name: "Images", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Preview synthetic-image.jpg" }),
+  ).toBeVisible();
+  await expect(page.locator(".image-button img").first()).toHaveAttribute(
+    "src",
+    /\/api\/files\//,
+  );
+});
+
+test("offers read-only reconciliation while Trash stays disabled", async ({
+  page,
+}) => {
+  test.skip(
+    trashEnabled,
+    "this case verifies the normal non-mutating app configuration",
+  );
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Status" }).click();
+  await expect(
+    page.getByRole("button", { name: "Reconcile stale results" }),
+  ).toBeVisible();
+  await expect(page.getByText("Trash is disabled.")).toBeVisible();
+});
+
+test("shows and runs the fixed operator refresh workflow", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Status" }).click();
+  const refresh = page.getByRole("button", { name: "Run configured refresh" });
+  await expect(refresh).toBeVisible();
+  if (!trashEnabled) {
+    await expect(page.getByText("Trash is disabled.")).toBeVisible();
+  }
+  await refresh.click();
+  await expect(page.getByRole("status")).toContainText(
+    "Configured refresh completed.",
+  );
+});
+
+test("shift-selects the eligible range on the current page", async ({
+  page,
+}) => {
+  test.skip(
+    !trashEnabled,
+    "requires the disposable synthetic Trash fixture configuration",
+  );
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await search.fill("synthetic");
+  await search.press("Enter");
+
+  const checkboxes = page.locator(
+    'input[type="checkbox"][aria-label^="Select "]',
+  );
+  await expect(checkboxes).toHaveCount(5);
+  await checkboxes.first().click();
+  await checkboxes.last().click({ modifiers: ["Shift"] });
+  for (let index = 0; index < 5; index += 1) {
+    await expect(checkboxes.nth(index)).toBeChecked();
+  }
+  await expect(page.getByLabel("Selected files")).toContainText("5 selected");
+});
+
+test("selects and clears the page, then cancels Trash review", async ({
+  page,
+}) => {
+  test.skip(
+    !trashEnabled,
+    "requires the disposable synthetic Trash fixture configuration",
+  );
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await search.fill("synthetic");
+  await search.press("Enter");
+
+  const checkboxes = page.locator(
+    'input[type="checkbox"][aria-label^="Select "]',
+  );
+  await expect(checkboxes).toHaveCount(5);
+  await page
+    .getByRole("button", { name: "Select eligible files on this page" })
+    .click();
+  await expect(page.getByLabel("Selected files")).toContainText("5 selected");
+
+  await page.getByRole("button", { name: "Deselect all" }).click();
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  for (let index = 0; index < 5; index += 1) {
+    await expect(checkboxes.nth(index)).not.toBeChecked();
+  }
+
+  await page
+    .getByRole("button", { name: "Select eligible files on this page" })
+    .click();
+  await page.getByRole("button", { name: "Send to Trash" }).click();
+  const review = page.getByRole("dialog", {
+    name: "Review files to send to Trash",
+  });
+  await expect(review.getByText("5 eligible")).toBeVisible();
+  await review.getByRole("button", { name: "Close" }).click();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByLabel("Selected files")).toContainText("5 selected");
+});
+
+test("reviews and confirms Trash for one synthetic fixture file", async ({
+  page,
+}) => {
+  test.skip(
+    !trashEnabled,
+    "requires explicit opt-in and a disposable synthetic Trash fixture",
+  );
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await search.fill("913");
+  await search.press("Enter");
+  const result = page.getByRole("button", {
+    name: "trash-target-fixture-913.txt",
+  });
+  await expect(result).toBeVisible();
+  await page.getByLabel("Select trash-target-fixture-913.txt").check();
+  await page.getByRole("button", { name: "Send to Trash" }).click();
+
+  const review = page.getByRole("dialog", {
+    name: "Review files to send to Trash",
+  });
+  await expect(review.getByText("1 eligible")).toBeVisible();
+  await expect(
+    review.getByText("trash-target-fixture-913.txt", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "test-results/trash-review.png",
+    fullPage: true,
+  });
+  await review.getByRole("button", { name: "Confirm send 1 to Trash" }).click();
+  await expect(review.getByText("Status: completed")).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(review.getByText("trashed", { exact: true })).toBeVisible();
+  await expect(result).toHaveCount(0);
+  await expect(page.getByText(/1 file sent to system Trash/)).toBeVisible();
+});

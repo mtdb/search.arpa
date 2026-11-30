@@ -1,0 +1,73 @@
+# Current limitations
+
+Implementation status is M4 partial after the M0 compatibility gate, M1
+read-only vertical slice, M3 Trash integration, and manual reconciliation on a
+disposable fixture.
+The lexical image gallery is usable; the M2 semantic acceptance gate remains
+unmet.
+
+- Compatibility is verified only for sist2 `4.1.2`, SQLite. Elasticsearch is
+  not implemented. The app disables search for other versions/backends.
+- Text search, SQLite MIME/tag facets, one-page cursors, document metadata,
+  bounded text preview, downloads, and image thumbnails are implemented.
+- Images use lexical filtering and a gallery. Visual mode is disabled because
+  the fixture reported `models: []`; no encoder or tokenizer was verified.
+  The pinned `onnxruntime-web@1.27.0` dependency is installed. Synthetic unit
+  tests cover tokenization, construction of the `[1, 77]` input tensor, and a
+  mocked inference session's 512-value output. The adapter is not connected to
+  the app's search flow or validated against compatible sist2 model assets;
+  numerical parity and end-to-end semantic search are unverified.
+  Upstream's CLIP user-script points to `ViT-B/32`, but it reads and writes
+  sist2 index data directly, so it was not run under the database-isolation
+  requirement. The upstream OpenAI model card advises against constrained
+  image-search deployment without thorough in-domain evaluation; that review
+  has not been completed. The exact quantized ONNX asset's provenance and
+  redistribution terms also remain unverified. See the evidence and sources in
+  [upstream-contract](upstream-contract.md#m2-model-evidence-and-blocker).
+- sist2 4.1.2's `/status` returned 500 on SQLite in the tested fixture. The app
+  uses `/i` for capabilities instead of presenting that route as health.
+- The tested thumbnail endpoint returned WebP bytes with a JPEG content type.
+  The adapter checks the magic bytes and returns `image/webp` to the browser.
+- Archive members and upstream redirects are refused for preview/download.
+  Archive-specific behavior was not exercised against a fixture.
+- Trash is disabled in normal app runs because the full M3 safety acceptance
+  set has not passed. The isolated pinned fixture test locally opts in to
+  exercise two-stage GIO movement against a private synthetic XDG Trash. There
+  is no permanent-delete endpoint.
+- Manual reconciliation is implemented for stale records with stored document
+  IDs. It performs bounded read-only `/fts/d/{sid}` lookups after the operator
+  runs the usual refresh workflow. An authenticated `/api/index/status`
+  endpoint reports the pending count and whether a fixed refresh command is
+  available; the Status panel displays the count. An optional button can execute
+  only a fixed operator-configured local wrapper; none is configured by default.
+  The app checks `/i` compatibility after the wrapper exits, but cannot prove
+  scan coverage or that the configured workflow updated the intended index.
+  Native open/reveal, PII plugin fixture, and systemd
+  lifecycle acceptance are not implemented.
+- The current configured compatibility version and default endpoint are
+  examples only. The owner's service has not been accessed.
+- No release performance measurements were made. See [benchmarks](benchmarks.md).
+- No project license has been selected; independent distribution still needs a
+  licensing decision and review.
+
+M3 is partially implemented. The app has a two-step session-bound prepare and
+commit API, explicit selection and review UI, per-item outcomes, an owner-only
+operation journal, conservative startup recovery, identity revalidation, and
+stale-result suppression. Shift-click selects an eligible page range. A file
+reappears when its original path exists again, including after a test restore.
+The real isolated integration test used sist2
+4.1.2, a configured synthetic host mapping, a synthetic file, and a private
+`XDG_DATA_HOME`; GIO moved the file into Trash and the app hid the stale hit.
+The integration test now runs the pinned fixture's incremental `scan`,
+`sqlite-index`, and service restart after the Trash operation. It verifies that
+reconciliation retains the stale entry before refresh and clears it only after
+the real `/fts/d/{sid}` route returns 404. This does not verify hostile
+concurrent writers, restart reconciliation after an actual crash, every
+FreeDesktop Trash implementation, or M3's full A13–A22 acceptance set.
+Path-based GIO retains a documented rename race.
+
+The app cannot verify a scan's coverage. Native user-service lifecycle
+acceptance remains a release blocker. The read-only
+`doctor` command checks configuration, `/i`
+compatibility, mappings, and local GIO availability; it cannot prove model
+compatibility or a specific mount's Trash behavior. M4 and M5 are partial.

@@ -16,7 +16,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/quality.sh [--fast|--full] [--base REF]
 
-  --fast   Ruff, mypy, pytest, Biome and TypeScript (default).
+  --fast   Ruff, mypy, pytest, frontend unit tests, Biome and TypeScript (default).
   --full   Also run Repowise health, security and doc-drift gates
            against REF...HEAD, plus an informational change-risk score.
 
@@ -153,8 +153,15 @@ run_text ruff-check uv run ruff check .
 run_text ruff-format uv run ruff format --check .
 run_text mypy uv run mypy
 run_text pytest uv run pytest
+run_text frontend-unit pnpm --dir frontend run test:unit
 run_text biome pnpm --dir frontend run check
 run_text typescript pnpm --dir frontend run typecheck
+run_text frontend-build pnpm --dir frontend run build
+if [[ -n ${SEARCH_ARPA_APP_URL:-} && -n ${SEARCH_ARPA_TEST_SECRET_FILE:-} ]]; then
+  run_text playwright pnpm --dir frontend run test:e2e
+else
+  printf 'skip %-14s set SEARCH_ARPA_APP_URL and SEARCH_ARPA_TEST_SECRET_FILE for real app E2E\n' "playwright"
+fi
 
 if [[ $MODE == full ]]; then
   if ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then

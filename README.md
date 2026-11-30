@@ -1,44 +1,103 @@
 # search.arpa
 
-Local files search UI powered by sist2. The repository is currently a
-pre-development scaffold; see [the implementation specification](docs/IMPLEMENTATION_SPEC.md).
+`search.arpa` is a local-first search UI for a verified sist2 SQLite service.
+It includes an authenticated minimal homepage, lexical results, MIME and tag
+facets, image gallery, bounded previews, downloads, cursor pagination, and a
+two-step Trash workflow that remains disabled by default until its complete
+safety acceptance gate passes. Visual CLIP search is disabled.
+The only tested upstream contract is sist2 `4.1.2` with SQLite; see
+[the recorded contract](docs/upstream-contract.md).
 
 ## Requirements
 
 - Python 3.13 and [uv](https://docs.astral.sh/uv/)
-- Node.js 24 and pnpm 12.18.0
-- [RepoWise](https://pypi.org/project/repowise/) for Git hooks and the full gate
+- Node.js 24 and pnpm 12.18.0 for the frontend build
+- sist2 4.1.2 using SQLite, for the currently enabled search adapter
+- [RepoWise](https://pypi.org/project/repowise/) for the full quality gate
 
-## Setup
+## Local setup
 
 ```sh
 uv sync --locked
 pnpm --dir frontend install --frozen-lockfile
-uv tool install repowise==0.60.1
-uv run pre-commit install --install-hooks
-uv run pre-commit install --hook-type pre-push
+pnpm --dir frontend run build
 ```
 
-Commit both `uv.lock` and `frontend/pnpm-lock.yaml` when dependencies change.
-The frontend currently contains tooling configuration only; there is no app,
-frontend build, or browser test suite yet.
+The frontend build writes local assets to `src/search_arpa/static`; the Python
+app serves these assets from the installed package. Production needs no Node
+process. Generated assets are intentionally not committed.
 
-## Quality
+Copy [the example configuration](deployment/config.example.toml) to
+`$XDG_CONFIG_HOME/search.arpa/config.toml` (normally
+`~/.config/search.arpa/config.toml`). Set `sist2.base_url` to the owner's own
+service and list that exact origin in `sist2.allowed_origins`. This project has
+not accessed or verified any owner instance; the default is loopback port 4090.
+
+Create a local login secret once and save the printed value in a password
+manager:
 
 ```sh
-./scripts/quality.sh --fast
+uv run python -m search_arpa init-secret
+uv run python -m search_arpa serve
+```
+
+The secret file is stored under `$XDG_STATE_HOME/search.arpa/` (normally
+`~/.local/state/search.arpa/`) with restrictive permissions. Open
+`http://127.0.0.1:8765`. Reset the secret with
+`uv run python -m search_arpa init-secret --reset`.
+
+For development, run the backend in one terminal and `pnpm --dir frontend dev`
+in another. Vite uses `127.0.0.1:5173`; add that exact origin to
+`server.allowed_origins` while developing, and remove it for the normal
+single-origin deployment.
+
+## Tests and quality
+
+```sh
+UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --fast
+SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14091 \
+SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-m0-sist2 \
+SEARCH_ARPA_SIST2_FIXTURE_ROOT="$FIXTURE" \
+uv run pytest tests/integration/test_sist2_contract.py -q
+```
+
+The contract tests require all three explicit fixture variables. Otherwise,
+they skip and do not count as real integration passes. See the reproduction
+and required Docker isolation checks in
+[`docs/upstream-contract.md`](docs/upstream-contract.md). Python API tests use
+clearly labeled synthetic HTTP mocks.
+
+For deterministic full checks on a committed feature branch:
+
+```sh
 ./scripts/quality.sh --full --base main
 ```
 
-The fast gate runs Ruff, mypy, pytest, Biome and TypeScript. The full gate also
-runs deterministic RepoWise health, security and documentation drift checks on
-the complete change, including frontend files. Run it on a feature branch with
-committed changes and a clean working tree. Set `BASE` or pass `--base` when the
-default branch has another name. Hooks are local and must be installed in each
-clone. CI runs the fast gate on pushes and pull requests and the full gate on
-pull requests. Extend these gates with frontend tests and build when introduced.
+The fast gate also runs the frontend unit suite, Biome, TypeScript, and the
+production frontend build. The full gate runs deterministic RepoWise health,
+security, and doc-drift checks.
 
-## Agent instructions
+## Current limits
 
-`AGENTS.md` describes the quality rules for coding agents. OpenCode can connect
-to RepoWise using the portable configuration in `opencode.jsonc`.
+- An upstream mismatch disables search; only the pinned `4.1.2` SQLite
+  contract is enabled.
+- The app refuses upstream redirects. Archive-member previews and downloads
+  are disabled.
+- A thumbnail on sist2 `4.1.2` was labeled JPEG while containing WebP bytes;
+  the app sniffs and serves the actual WebP MIME.
+- No compatible CLIP model was present in the fixture, so Visual mode remains
+  disabled.
+- Trash remains disabled in normal app runs until the complete M3 safety gate
+  passes. Its isolated real-fixture test opts in locally; see
+  [installation](docs/installation.md).
+- The Status panel can run one fixed operator-configured refresh wrapper or
+  reconcile known stale references after a refresh. No command is configured by
+  default; reconciliation makes bounded read-only `/fts/d/{sid}` checks.
+  Automated refresh and accepted systemd lifecycle remain unimplemented.
+- The current product license has not been selected.
+
+See the [implementation specification](docs/IMPLEMENTATION_SPEC.md),
+[installation notes](docs/installation.md),
+[security model](docs/security.md), and
+[acceptance record](docs/acceptance.md),
+[current limitations](docs/limitations.md).

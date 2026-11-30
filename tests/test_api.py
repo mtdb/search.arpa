@@ -1,0 +1,644 @@
+"""Synthetic HTTP tests for the local API; these are not sist2 integration tests."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import sys
+import uuid
+from collections.abc import Awaitable, Callable, Iterator
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, cast
+from urllib.parse import unquote
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from search_arpa.config import (
+    AppConfig,
+    FilesystemConfig,
+    IndexPathMapping,
+    RefreshConfig,
+    ServerConfig,
+    Sist2Config,
+)
+from search_arpa.journal import JournalItem, TrashJournal
+from search_arpa.main import create_app
+
+APP_ORIGIN = "http://127.0.0.1:18765"
+SIST2_ORIGIN = "http://127.0.0.1:14091"
+BOOTSTRAP_SECRET = b"synthetic-test-secret-for-search-arpa"
+INDEX_ID = 10
+DOCUMENT_ID = 7
+DOCUMENT_DECIMAL_ID = str((INDEX_ID << 32) | DOCUMENT_ID)
+DOCUMENT_SID = f"{INDEX_ID:08x}.{DOCUMENT_ID:08x}"
+ApiCase = Callable[[httpx.AsyncClient], Awaitable[None]]
+
+
+@pytest.fixture
+def local_filesystem_tmp_path() -> Iterator[Path]:
+    with TemporaryDirectory(prefix=".search-arpa-api-trash-", dir=Path.cwd()) as root:
+        yield Path(root)
+
+
+def synthetic_transport(
+    *,
+    version: str = "4.1.2",
+    redirect_thumbnail: bool = False,
+    missing_document: bool = False,
+) -> tuple[httpx.MockTransport, list[dict[str, Any]]]:
+    requests: list[dict[str, Any]] = []
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        requests.append(
+            {"method": request.method, "path": request.url.path, "body": body}
+        )
+        if request.url.path == "/i":
+            return httpx.Response(
+                200,
+                json={
+                    "version": version,
+                    "searchBackend": "sqlite",
+                    "indices": [
+                        {
+                            "id": INDEX_ID,
+                            "name": "synthetic-test-index",
+                            "root": "/fixture/corpus/",
+                            "models": [],
+                        }
+                    ],
+                },
+            )
+        if request.url.path == "/fts/search":
+            return httpx.Response(
+                200,
+                json={
+                    "hits": {
+                        "hits": [
+                            {
+                                "_id": DOCUMENT_DECIMAL_ID,
+                                "_source": {
+                                    "index": INDEX_ID,
+                                    "name": "local-note",
+                                    "extension": "txt",
+                                    "path": "notes",
+                                    "mime": "text/plain",
+                                    "size": 31,
+                                    "thumbnail": 0,
+                                    "tag": ["synthetic"],
+                                },
+                                "highlight": {
+                                    "content": (
+                                        "Synthetic <mark>local</mark> note &amp; text."
+                                    )
+                                },
+                                "sort": ["-1.25", DOCUMENT_DECIMAL_ID],
+                            }
+                        ]
+                    },
+                    "aggregations": {"total_count": {"value": 1}},
+                },
+            )
+        if request.url.path == f"/fts/d/{DOCUMENT_SID}":
+            if missing_document:
+                return httpx.Response(404)
+            return httpx.Response(
+                200,
+                json={"name": "local-note", "extension": "txt", "path": "notes"},
+            )
+        if request.url.path == f"/f/{DOCUMENT_SID}":
+            return httpx.Response(
+                200,
+                content=b"Synthetic local note and text.\n",
+                headers={"Content-Type": "text/plain", "Accept-Ranges": "bytes"},
+            )
+        if request.url.path == f"/t/{DOCUMENT_SID}" and redirect_thumbnail:
+            return httpx.Response(308, headers={"Location": "http://example.invalid/a"})
+        if request.url.path == "/fts/mimetypes":
+            return httpx.Response(200, json=[{"mime": "text/plain", "count": 1}])
+        if request.url.path == "/fts/tags":
+            return httpx.Response(200, json=[{"tag": "synthetic", "count": 1}])
+        return httpx.Response(404)
+
+    return httpx.MockTransport(respond), requests
+
+
+def app_config() -> AppConfig:
+    return AppConfig(
+        server=ServerConfig(port=18765, allowed_origins=[APP_ORIGIN]),
+        sist2=Sist2Config(
+            base_url=SIST2_ORIGIN,
+            allowed_origins=[SIST2_ORIGIN],
+        ),
+    )
+
+
+def trash_app_config(root: Path) -> AppConfig:
+    return AppConfig(
+        server=ServerConfig(port=18765, allowed_origins=[APP_ORIGIN]),
+        sist2=Sist2Config(
+            base_url=SIST2_ORIGIN,
+            allowed_origins=[SIST2_ORIGIN],
+        ),
+        filesystem=FilesystemConfig(
+            index_mappings=[
+                IndexPathMapping(
+                    index_id=INDEX_ID,
+                    upstream_root="/fixture/corpus/",
+                    host_root=root,
+                    allow_trash=True,
+                )
+            ]
+        ),
+    )
+
+
+def run_api(app: FastAPI, case: ApiCase) -> None:
+    async def run() -> None:
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=APP_ORIGIN
+            ) as client,
+        ):
+            await case(client)
+
+    asyncio.run(run())
+
+
+async def login(client: httpx.AsyncClient) -> str:
+    response = await client.post(
+        "/api/login",
+        json={"secret": BOOTSTRAP_SECRET.decode()},
+        headers={"Origin": APP_ORIGIN},
+    )
+    assert response.status_code == 200
+    csrf = (await client.get("/api/session")).json()["csrf_token"]
+    assert isinstance(csrf, str)
+    return csrf
+
+
+def test_login_csrf_and_read_only_capabilities() -> None:
+    transport, _ = synthetic_transport()
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        health = await client.get("/api/health")
+        assert health.json() == {"status": "ok"}
+        unauthenticated = await client.get("/api/capabilities")
+        assert unauthenticated.status_code == 401
+        unauthenticated_index_status = await client.get("/api/index/status")
+        assert unauthenticated_index_status.status_code == 401
+        invalid_login = await client.post("/api/login", json={"secret": "invalid"})
+        assert invalid_login.status_code == 403
+        login_response = await client.post(
+            "/api/login",
+            json={"secret": BOOTSTRAP_SECRET.decode()},
+            headers={"Origin": APP_ORIGIN},
+        )
+        assert login_response.status_code == 200
+        cookie = login_response.headers["set-cookie"].lower()
+        assert "httponly" in cookie
+        assert "samesite=strict" in cookie
+        csrf = (await client.get("/api/session")).json()["csrf_token"]
+        assert isinstance(csrf, str)
+        capabilities = await client.get("/api/capabilities")
+        assert capabilities.json()["features"]["trash"] is False
+        assert capabilities.json()["features"]["refresh"] is False
+        unavailable_refresh = await client.post(
+            "/api/refresh",
+            json={},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert unavailable_refresh.status_code == 503
+        rejected = await client.post(
+            "/api/search",
+            json={"query": "local"},
+            headers={"Origin": APP_ORIGIN},
+        )
+        assert rejected.status_code == 403
+
+    run_api(app, scenario)
+
+
+def test_successful_logins_do_not_consume_failed_attempt_limit() -> None:
+    transport, _ = synthetic_transport()
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        for _ in range(6):
+            response = await client.post(
+                "/api/login",
+                json={"secret": BOOTSTRAP_SECRET.decode()},
+                headers={"Origin": APP_ORIGIN},
+            )
+            assert response.status_code == 200
+
+    run_api(app, scenario)
+
+
+def test_refresh_runs_only_the_explicit_operator_argv(tmp_path: Path) -> None:
+    marker = tmp_path / "synthetic-refresh-marker.txt"
+    transport, requests = synthetic_transport()
+    config = AppConfig(
+        server=ServerConfig(port=18765, allowed_origins=[APP_ORIGIN]),
+        sist2=Sist2Config(
+            base_url=SIST2_ORIGIN,
+            allowed_origins=[SIST2_ORIGIN],
+        ),
+        refresh=RefreshConfig(
+            command=[
+                sys.executable,
+                "-c",
+                "from pathlib import Path; import sys; "
+                "Path(sys.argv[1]).write_text('synthetic refresh', encoding='utf-8')",
+                str(marker),
+            ],
+            working_directory=tmp_path,
+            timeout_seconds=5,
+        ),
+    )
+    app = create_app(
+        config,
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        capabilities = await client.get("/api/capabilities")
+        assert capabilities.json()["features"]["refresh"] is True
+        response = await client.post(
+            "/api/refresh",
+            json={},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert response.status_code == 200
+        assert response.json() == {"status": "completed"}
+        assert marker.read_text(encoding="utf-8") == "synthetic refresh"
+
+    run_api(app, scenario)
+    assert requests.count({"method": "GET", "path": "/i", "body": None}) == 3
+
+
+def test_reconcile_requires_verified_document_absence_and_trash_stays_disabled(
+    tmp_path: Path,
+) -> None:
+    transport, _ = synthetic_transport(missing_document=True)
+    journal_path = tmp_path / "state" / "operations.sqlite3"
+    journal = TrashJournal(journal_path)
+    intent = journal.create_intent(
+        "synthetic-operation-session",
+        [
+            JournalItem(
+                index_id=INDEX_ID,
+                relative_path="notes/local-note.txt",
+                identity={
+                    "device": 1,
+                    "inode": 2,
+                    "size": 31,
+                    "mtime_ns": 4,
+                    "ctime_ns": 5,
+                },
+                item={"sid": DOCUMENT_SID, "ref": "synthetic-reference"},
+            )
+        ],
+    )
+    journal.begin_commit(intent, "synthetic-operation-session", "synthetic-key")
+    journal.mark_processing(intent, 0)
+    journal.record_outcome(intent, 0, "trashed")
+    journal.finish(intent)
+
+    app = create_app(
+        trash_app_config(tmp_path / "files"),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+        journal_path=journal_path,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        capabilities = await client.get("/api/capabilities")
+        assert capabilities.json()["features"]["trash"] is False
+        assert capabilities.json()["features"]["reconcile"] is True
+        before_reconcile = await client.get("/api/index/status")
+        assert before_reconcile.json() == {
+            "pending_reconciliation": 1,
+            "refresh_available": False,
+        }
+        response = await client.post(
+            "/api/reconcile",
+            json={},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert response.status_code == 200
+        assert response.json() == {"checked": 1, "reconciled": 1, "pending": 0}
+        after_reconcile = await client.get("/api/index/status")
+        assert after_reconcile.json()["pending_reconciliation"] == 0
+
+    run_api(app, scenario)
+
+
+def test_search_normalizes_highlights_and_safe_preview() -> None:
+    transport, requests = synthetic_transport()
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        response = await client.post(
+            "/api/search",
+            json={"query": "local phrase", "filters": {"index_ids": [INDEX_ID]}},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 1
+        assert data["items"][0]["name"] == "local-note.txt"
+        assert data["items"][0]["actions"]["trash"] is False
+        assert data["items"][0]["snippet"] == [
+            {"id": "segment-0", "text": "Synthetic ", "match": "false"},
+            {"id": "segment-1", "text": "local", "match": "true"},
+            {"id": "segment-2", "text": " note &amp; text.", "match": "false"},
+        ]
+        upstream_search = next(
+            item for item in requests if item["path"] == "/fts/search"
+        )
+        assert upstream_search["body"]["query"] == '"local phrase"'
+        assert upstream_search["body"]["indexIds"] == [INDEX_ID]
+
+        reference = data["items"][0]["ref"]
+        preview = await client.get(f"/api/files/{reference}/preview")
+        assert preview.status_code == 200
+        assert preview.json() == {
+            "kind": "text",
+            "content": "Synthetic local note and text.\n",
+        }
+        download = await client.get(f"/api/files/{reference}/download")
+        assert download.content == b"Synthetic local note and text.\n"
+        assert "attachment" in download.headers["content-disposition"]
+        invalid_ref = await client.get("/api/files/not-a-reference/preview")
+        assert invalid_ref.status_code == 404
+
+    run_api(app, scenario)
+
+
+def test_incompatible_release_is_not_searched() -> None:
+    transport, requests = synthetic_transport(version="9.9.9")
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        response = await client.post(
+            "/api/search",
+            json={"query": "local"},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert response.status_code == 503
+        assert not any(item["path"] == "/fts/search" for item in requests)
+
+    run_api(app, scenario)
+
+
+async def prepare_synthetic_target(
+    client: httpx.AsyncClient, target: Path
+) -> tuple[str, dict[str, Any]]:
+    csrf = await login(client)
+    headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+    search = await client.post("/api/search", json={"query": "local"}, headers=headers)
+    assert search.status_code == 200
+    reference = search.json()["items"][0]["ref"]
+    prepared = await client.post(
+        "/api/trash/prepare", json={"refs": [reference]}, headers=headers
+    )
+    assert prepared.status_code == 200
+    review = prepared.json()
+    assert review["eligible_count"] == 1, review["items"][0]["reason"]
+    assert review["items"][0]["eligible"] is True
+    assert review["items"][0]["local_path"] == str(target)
+    return csrf, review
+
+
+async def commit_synthetic_review(
+    client: httpx.AsyncClient,
+    csrf: str,
+    review: dict[str, Any],
+    target: Path,
+    xdg_data_home: Path,
+) -> tuple[str, Path]:
+    idempotency_key = str(uuid.uuid4())
+    headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+    response = await client.post(
+        "/api/trash/commit",
+        json={"intent_id": review["intent_id"], "idempotency_key": idempotency_key},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    operation_id = response.json()["operation_id"]
+    await wait_for_completed_operation(client, operation_id)
+    assert not target.exists()
+    trashed_file = assert_private_trash_contents(xdg_data_home, target)
+    return idempotency_key, trashed_file
+
+
+async def wait_for_completed_operation(
+    client: httpx.AsyncClient, operation_id: str
+) -> dict[str, Any]:
+    status = "committing"
+    for _ in range(100):
+        result = await client.get(f"/api/operations/{operation_id}")
+        assert result.status_code == 200
+        operation = cast(dict[str, Any], result.json())
+        status = operation["status"]
+        if status != "committing":
+            break
+        await asyncio.sleep(0.01)
+    assert status == "completed"
+    assert operation["items"][0]["outcome"] == "trashed"
+    return operation
+
+
+def assert_private_trash_contents(xdg_data_home: Path, target: Path) -> Path:
+    trash_root = xdg_data_home / "Trash"
+    trashed_files = list((trash_root / "files").iterdir())
+    info_files = list((trash_root / "info").glob("*.trashinfo"))
+    assert len(trashed_files) == len(info_files) == 1
+    assert trashed_files[0].read_text(encoding="utf-8") == (
+        "Synthetic local note and text.\n"
+    )
+    info = info_files[0].read_text(encoding="utf-8")
+    original = next(
+        unquote(line.removeprefix("Path="))
+        for line in info.splitlines()
+        if line.startswith("Path=")
+    )
+    assert original == str(target)
+    return trashed_files[0]
+
+
+async def verify_idempotent_replay(
+    client: httpx.AsyncClient,
+    csrf: str,
+    review: dict[str, Any],
+    idempotency_key: str,
+) -> None:
+    headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+    retried = await client.post(
+        "/api/trash/commit",
+        json={"intent_id": review["intent_id"], "idempotency_key": idempotency_key},
+        headers=headers,
+    )
+    assert retried.status_code == 200
+    assert retried.json()["status"] == "completed"
+    duplicate = await client.post(
+        "/api/trash/commit",
+        json={
+            "intent_id": review["intent_id"],
+            "idempotency_key": str(uuid.uuid4()),
+        },
+        headers=headers,
+    )
+    assert duplicate.status_code == 409
+
+
+async def verify_suppression_and_restore(
+    client: httpx.AsyncClient, csrf: str, trashed_file: Path, target: Path
+) -> None:
+    headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+    search = await client.post("/api/search", json={"query": "local"}, headers=headers)
+    assert search.status_code == 200
+    stale = search.json()
+    assert stale["items"] == []
+    assert stale["total"] is None
+    assert stale["total_relation"] == "unknown"
+    assert stale["warnings"]
+    trashed_file.rename(target)
+    restored = await client.post(
+        "/api/search", json={"query": "local"}, headers=headers
+    )
+    assert restored.status_code == 200
+    assert len(restored.json()["items"]) == 1
+    assert restored.json()["warnings"] == []
+
+
+def test_two_stage_trash_moves_only_the_selected_synthetic_file(
+    local_filesystem_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if shutil.which("gio") is None:
+        pytest.skip("GIO is not installed")
+    if os.getuid() == 0:
+        pytest.skip("Trash integration must run as an unprivileged user")
+
+    tmp_path = local_filesystem_tmp_path
+    (tmp_path / ".search-arpa-synthetic-fixture").touch()
+    root = tmp_path / "mapped-root"
+    root.mkdir(mode=0o700)
+    (root / "notes").mkdir(mode=0o700)
+    target = root / "notes" / "local-note.txt"
+    target.write_text("Synthetic local note and text.\n", encoding="utf-8")
+    home = tmp_path / "home"
+    xdg_data_home = tmp_path / "xdg-data"
+    home.mkdir(mode=0o700)
+    xdg_data_home.mkdir(mode=0o700)
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+
+    transport, _ = synthetic_transport()
+    app = create_app(
+        trash_app_config(root),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+        journal_path=tmp_path / "state" / "operations.sqlite3",
+        trash_environment={
+            "HOME": str(home),
+            "XDG_DATA_HOME": str(xdg_data_home),
+        },
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf, review = await prepare_synthetic_target(client, target)
+        idempotency_key, trashed_file = await commit_synthetic_review(
+            client, csrf, review, target, xdg_data_home
+        )
+        await verify_idempotent_replay(client, csrf, review, idempotency_key)
+        await verify_suppression_and_restore(client, csrf, trashed_file, target)
+
+    run_api(app, scenario)
+
+
+def test_preparing_then_cancelling_trash_leaves_synthetic_file_untouched(
+    local_filesystem_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if shutil.which("gio") is None:
+        pytest.skip("GIO is not installed")
+    if os.getuid() == 0:
+        pytest.skip("Trash integration must run as an unprivileged user")
+
+    tmp_path = local_filesystem_tmp_path
+    (tmp_path / ".search-arpa-synthetic-fixture").touch()
+    root = tmp_path / "mapped-root"
+    note_directory = root / "notes"
+    note_directory.mkdir(parents=True, mode=0o700)
+    target = note_directory / "local-note.txt"
+    expected_content = b"Synthetic local note and text.\n"
+    target.write_bytes(expected_content)
+    home = tmp_path / "home"
+    xdg_data_home = tmp_path / "xdg-data"
+    home.mkdir(mode=0o700)
+    xdg_data_home.mkdir(mode=0o700)
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+
+    journal_path = tmp_path / "state" / "operations.sqlite3"
+    transport, _ = synthetic_transport()
+    app = create_app(
+        trash_app_config(root),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+        journal_path=journal_path,
+        trash_environment={"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)},
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        search = await client.post(
+            "/api/search",
+            json={"query": "local"},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert search.status_code == 200
+        reference = search.json()["items"][0]["ref"]
+        prepared = await client.post(
+            "/api/trash/prepare",
+            json={"refs": [reference]},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert prepared.status_code == 200
+        assert prepared.json()["eligible_count"] == 1
+        assert prepared.json()["intent_id"]
+        assert target.read_bytes() == expected_content
+        assert not (xdg_data_home / "Trash").exists()
+        journal = TrashJournal(journal_path)
+        assert journal.stale_count() == 0
+
+    run_api(app, scenario)

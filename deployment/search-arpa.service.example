@@ -1,0 +1,16 @@
+[Unit]
+Description=search.arpa local file search
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Projects/search_arpa
+ExecStart=%h/.local/bin/uv run python -m search_arpa serve
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

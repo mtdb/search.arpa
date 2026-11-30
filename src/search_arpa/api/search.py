@@ -1,0 +1,438 @@
+"""Search, facet, and safe media routes."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+from typing import Any, cast
+from urllib.parse import quote
+
+from fastapi import FastAPI, HTTPException, Request, Response
+
+from search_arpa.api.context import ApiContext
+from search_arpa.providers.sist2 import (
+    SearchResult,
+    UpstreamError,
+    decode_ref,
+    normalize_result,
+)
+from search_arpa.schemas import SearchFilters, SearchRequest
+from search_arpa.trash import UnsafeTargetError, mapped_candidate_path
+
+MAX_PREVIEW_BYTES = 1_048_576
+MAX_DOWNLOAD_BYTES = 33_554_432
+SEARCH_SORTS = {
+    "relevance": "score",
+    "name": "name",
+    "modified": "mtime",
+    "size": "size",
+}
+
+
+class SearchRoutes:
+    def __init__(self, context: ApiContext) -> None:
+        self.context = context
+
+    def register(self, app: FastAPI) -> None:
+        app.add_api_route("/api/search", self.search, methods=["POST"])
+        app.add_api_route("/api/files/{ref}", self.file_info, methods=["GET"])
+        app.add_api_route("/api/files/{ref}/thumbnail", self.thumbnail, methods=["GET"])
+        app.add_api_route("/api/files/{ref}/preview", self.preview, methods=["GET"])
+        app.add_api_route("/api/files/{ref}/download", self.download, methods=["GET"])
+
+    async def search(self, request: Request, data: SearchRequest) -> dict[str, Any]:
+        self.context.check_origin(request)
+        session_id = self.context.require_session(request)
+        info = await self.context.compatible_info()
+        fingerprint = cursor_fingerprint(data.model_dump())
+        upstream = build_search_body(
+            data, fingerprint, session_id, self.context.signing_key
+        )
+        response = await self.context.provider.search(upstream)
+        hits = _search_hits(response)
+        results = [
+            normalize_result(hit, session_id, self.context.signing_key) for hit in hits
+        ]
+        items, suppressed = self._suppress_stale(results, info, session_id)
+        return _search_response(
+            response,
+            items,
+            hits,
+            suppressed,
+            fingerprint,
+            session_id,
+            self.context.signing_key,
+            self.context,
+            info,
+            data.page_size,
+        )
+
+    def _suppress_stale(
+        self,
+        items: list[SearchResult],
+        info: dict[str, Any],
+        session_id: str,
+    ) -> tuple[list[SearchResult], bool]:
+        journal = self.context.journal
+        if journal is None:
+            return items, False
+        stale_paths = {
+            (index_id, relative_path)
+            for index_id, relative_path, _ in journal.stale_paths()
+        }
+        visible: list[SearchResult] = []
+        suppressed = False
+        for item in items:
+            if self._is_stale(item, info, session_id, stale_paths):
+                suppressed = True
+                continue
+            visible.append(item)
+        return visible, suppressed
+
+    def _is_stale(
+        self,
+        item: SearchResult,
+        info: dict[str, Any],
+        session_id: str,
+        stale_paths: set[tuple[int, str]],
+    ) -> bool:
+        _, index_id, member, name, extension, path, _, _ = decode_ref(
+            item.ref, session_id, self.context.signing_key
+        )
+        if member:
+            return False
+        mapping = self.context.mapped_index(info, index_id, require_trash=False)
+        if mapping is None:
+            return False
+        return _candidate_is_missing(
+            mapping, index_id, path, name, extension, stale_paths
+        )
+
+    async def file_info(self, ref: str, request: Request) -> dict[str, Any]:
+        session_id = self.context.require_session(request, csrf=False)
+        sid, index_id, member, name, extension, path, mime, size = (
+            self.context.validated_ref(ref, session_id)
+        )
+        await self.context.validate_document(sid, name, extension, path)
+        filename = _filename(name, extension)
+        return {
+            "ref": ref,
+            "index_id": str(index_id),
+            "name": filename,
+            "display_path": f"{path.rstrip('/')}/{filename}" if path else filename,
+            "mime_type": mime,
+            "size_bytes": size,
+            "archive_member": member,
+            "actions": {"preview": not member, "download": not member, "trash": False},
+        }
+
+    async def thumbnail(self, ref: str, request: Request) -> Response:
+        session_id = self.context.require_session(request, csrf=False)
+        sid, _, member, name, extension, path, _, _ = self.context.validated_ref(
+            ref, session_id
+        )
+        if member:
+            raise HTTPException(
+                status_code=415, detail="archive member thumbnails are unavailable"
+            )
+        await self.context.validate_document(sid, name, extension, path)
+        body, _ = await self.context.provider.bytes(
+            f"t/{quote(sid, safe='.')}", limit=4_194_304
+        )
+        media_type = thumbnail_media_type(body)
+        return Response(
+            body, media_type=media_type, headers={"Cache-Control": "no-store"}
+        )
+
+    async def preview(self, ref: str, request: Request) -> dict[str, Any]:
+        session_id = self.context.require_session(request, csrf=False)
+        sid, _, member, name, extension, path, mime, _ = self.context.validated_ref(
+            ref, session_id
+        )
+        if member:
+            raise HTTPException(
+                status_code=415, detail="archive member previews are unavailable"
+            )
+        await self.context.validate_document(sid, name, extension, path)
+        if mime and mime.startswith("image/"):
+            return {"kind": "image", "thumbnail_url": f"/api/files/{ref}/thumbnail"}
+        if mime != "text/plain":
+            raise HTTPException(
+                status_code=415, detail="use download for this file type"
+            )
+        body, _ = await self.context.provider.bytes(
+            f"f/{quote(sid, safe='.')}", limit=MAX_PREVIEW_BYTES
+        )
+        return {"kind": "text", "content": decode_preview(body)}
+
+    async def download(self, ref: str, request: Request) -> Response:
+        session_id = self.context.require_session(request, csrf=False)
+        sid, _, member, name, extension, path, mime, _ = self.context.validated_ref(
+            ref, session_id
+        )
+        if member:
+            raise HTTPException(
+                status_code=415, detail="archive member downloads are unavailable"
+            )
+        await self.context.validate_document(sid, name, extension, path)
+        body, _ = await self.context.provider.bytes(
+            f"f/{quote(sid, safe='.')}", limit=MAX_DOWNLOAD_BYTES
+        )
+        filename = _filename(name, extension)
+        return Response(
+            body,
+            media_type=mime or "application/octet-stream",
+            headers={
+                "Content-Disposition": (
+                    f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+                )
+            },
+        )
+
+
+def cursor_fingerprint(body: dict[str, Any]) -> str:
+    without_cursor = {key: value for key, value in body.items() if key != "cursor"}
+    encoded = json.dumps(without_cursor, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def encode_cursor(
+    sort: list[str], fingerprint: str, session_id: str, key: bytes
+) -> str:
+    payload = json.dumps(
+        {"after": sort, "query": fingerprint, "session": session_id},
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode()
+    signature = hmac.new(key, payload, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(payload + signature).decode().rstrip("=")
+
+
+def build_search_body(
+    data: SearchRequest, fingerprint: str, session_id: str, key: bytes
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "pageSize": data.page_size,
+        "sort": SEARCH_SORTS[data.sort],
+        "query": '"' + data.query.replace('"', '""') + '"',
+        "searchInPath": True,
+        "highlight": True,
+        "highlightContextSize": 100,
+    }
+    if data.cursor is None:
+        body["fetchAggregations"] = True
+    else:
+        body["after"] = decode_cursor(data.cursor, fingerprint, session_id, key)
+    _add_filters(body, data.filters)
+    return body
+
+
+def _add_filters(body: dict[str, Any], filters: SearchFilters) -> None:
+    fields = (
+        ("indexIds", filters.index_ids),
+        ("mimeTypes", filters.mime_types),
+        ("paths", filters.paths),
+        ("tags", filters.tags),
+        ("sizeMin", filters.size_min),
+        ("sizeMax", filters.size_max),
+        ("dateMin", filters.date_min),
+        ("dateMax", filters.date_max),
+    )
+    for key, value in fields:
+        if value:
+            body[key] = value
+
+
+def decode_cursor(
+    token: str, fingerprint: str, session_id: str, key: bytes
+) -> list[str]:
+    value, signature, payload = _cursor_parts(token, key)
+    _validate_cursor(value, signature, payload, fingerprint, session_id, key)
+    return cast(list[str], value["after"])
+
+
+def _cursor_parts(token: str, key: bytes) -> tuple[dict[str, Any], bytes, bytes]:
+    try:
+        raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        payload, signature = raw[:-32], raw[-32:]
+        value = json.loads(payload)
+    except (ValueError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=400, detail="invalid search cursor") from error
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=400, detail="invalid search cursor")
+    return value, signature, payload
+
+
+def _validate_cursor(
+    value: dict[str, Any],
+    signature: bytes,
+    payload: bytes,
+    fingerprint: str,
+    session_id: str,
+    key: bytes,
+) -> None:
+    expected = hmac.new(key, payload, hashlib.sha256).digest()
+    if not hmac.compare_digest(signature, expected):
+        raise HTTPException(status_code=400, detail="invalid search cursor")
+    if value.get("query") != fingerprint or value.get("session") != session_id:
+        raise HTTPException(status_code=400, detail="invalid search cursor")
+    after = value.get("after")
+    if not isinstance(after, list) or not after:
+        raise HTTPException(status_code=400, detail="invalid search cursor")
+    if any(not isinstance(part, str) for part in after):
+        raise HTTPException(status_code=400, detail="invalid search cursor")
+
+
+def _search_hits(response: dict[str, Any]) -> list[dict[str, Any]]:
+    hits = response.get("hits")
+    raw_hits = hits.get("hits") if isinstance(hits, dict) else None
+    if not isinstance(raw_hits, list) or any(
+        not isinstance(hit, dict) for hit in raw_hits
+    ):
+        raise UpstreamError("sist2 returned an incompatible search response")
+    return raw_hits
+
+
+def _search_response(
+    response: dict[str, Any],
+    items: list[SearchResult],
+    hits: list[dict[str, Any]],
+    suppressed: bool,
+    fingerprint: str,
+    session_id: str,
+    key: bytes,
+    context: ApiContext,
+    info: dict[str, Any],
+    page_size: int,
+) -> dict[str, Any]:
+    total = _search_total(response)
+    next_cursor = _next_cursor(hits, page_size, fingerprint, session_id, key)
+    warnings = []
+    if suppressed:
+        total = None
+        warnings.append(
+            "Some files are hidden after Trash; sist2 totals remain stale "
+            "until refresh."
+        )
+    return {
+        "items": [_serialize_item(item, session_id, context, info) for item in items],
+        "next_cursor": next_cursor,
+        "total": total,
+        "total_relation": "eq" if total is not None and not suppressed else "unknown",
+        "warnings": warnings,
+    }
+
+
+def _search_total(response: dict[str, Any]) -> int | None:
+    aggregates = response.get("aggregations")
+    total_count = (
+        aggregates.get("total_count") if isinstance(aggregates, dict) else None
+    )
+    total = total_count.get("value") if isinstance(total_count, dict) else None
+    return total if isinstance(total, int) else None
+
+
+def _next_cursor(
+    hits: list[dict[str, Any]],
+    page_size: int,
+    fingerprint: str,
+    session_id: str,
+    key: bytes,
+) -> str | None:
+    if not hits or len(hits) != page_size:
+        return None
+    raw_sort = hits[-1].get("sort")
+    if not isinstance(raw_sort, list) or any(
+        not isinstance(value, str) for value in raw_sort
+    ):
+        return None
+    return encode_cursor(raw_sort, fingerprint, session_id, key)
+
+
+def _serialize_item(
+    item: SearchResult,
+    session_id: str,
+    context: ApiContext,
+    info: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "ref": item.ref,
+        "index_id": str(item.index_id),
+        "name": item.name,
+        "display_path": item.display_path,
+        "mime_type": item.mime_type,
+        "size_bytes": item.size_bytes,
+        "modified_at": item.modified_at,
+        "snippet": item.snippet,
+        "tags": item.tags,
+        "thumbnail_available": item.thumbnail_available,
+        "archive_member": item.archive_member,
+        "thumbnail_url": f"/api/files/{item.ref}/thumbnail"
+        if item.thumbnail_available and not item.archive_member
+        else None,
+        "actions": {
+            "preview": _preview_available(item),
+            "download": not item.archive_member,
+            "trash": context.trash_eligible(info, item.ref, session_id),
+        },
+    }
+
+
+def _preview_available(item: SearchResult) -> bool:
+    return (
+        bool(
+            item.mime_type
+            and (item.mime_type.startswith("image/") or item.mime_type == "text/plain")
+        )
+        and not item.archive_member
+    )
+
+
+def _candidate_is_missing(
+    mapping: Any,
+    index_id: int,
+    path: str,
+    name: str,
+    extension: str,
+    stale_paths: set[tuple[int, str]],
+) -> bool:
+    try:
+        candidate, relative_path = mapped_candidate_path(
+            mapping, relative_directory=path, name=name, extension=extension
+        )
+    except UnsafeTargetError:
+        return False
+    if (index_id, relative_path) not in stale_paths:
+        return False
+    try:
+        candidate.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _filename(name: str, extension: str) -> str:
+    return f"{name}.{extension}" if extension else name
+
+
+def thumbnail_media_type(body: bytes) -> str:
+    if body.startswith(b"RIFF") and body[8:12] == b"WEBP":
+        return "image/webp"
+    if body.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if body.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    raise HTTPException(status_code=415, detail="thumbnail format is unsupported")
+
+
+def decode_preview(body: bytes) -> str:
+    try:
+        return body.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise HTTPException(
+            status_code=415, detail="text preview is not valid UTF-8"
+        ) from error

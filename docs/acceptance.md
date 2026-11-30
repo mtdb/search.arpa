@@ -1,0 +1,226 @@
+# Acceptance record
+
+This record reflects checks actually run against the current implementation.
+“Partial” means some behavior is covered, but the complete acceptance result
+is not established. Skipped or mock-only checks are not described as real
+integration passes.
+
+## Latest implementation verification — 2026-11-30
+
+After decomposing the API and React route components, the current implementation
+passed `UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --fast`
+(8 checks). Playwright was skipped by that script because it requires a running
+app and a test-secret path. The script ran pytest, Ruff, mypy, frontend unit
+tests, Biome, TypeScript and the production build successfully.
+
+The updated real sist2 adapter was tested against a newly provisioned,
+disposable `sist2app/sist2` 4.1.2 image pinned to digest
+`sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99`.
+The fixture had generated text, JPEG and OCR PNG inputs; separate fixture-local
+HOME/XDG directories; one synthetic corpus/index mount; and port 14091 bound to
+127.0.0.1. Before tests, Docker inspection verified the exact digest, running
+state, sole fixture mount and loopback-only port. The command
+`SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14091 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-sist2-fixture SEARCH_ARPA_SIST2_FIXTURE_ROOT="$FIXTURE" UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/integration/test_sist2_contract.py -q`
+passed **6 tests**. This verified search/highlighting, composite IDs, original
+and thumbnail routes, synthetic Trash target metadata, OCR text search, and
+the SQLite `/status` failure behavior.
+
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **28
+passed, 7 skipped**. The skips are opt-in integrations that were not enabled in
+that general run; the real HTTP and Trash checks listed above were run
+separately. `SEARCH_ARPA_APP_URL=http://127.0.0.1:19873 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts tests/e2e/rendering-safety-mock.spec.ts` passed **2 tests** using mocked API responses and Chromium.
+
+Against that same fixture, the isolated app used its own synthetic config,
+state, data and GIO Trash roots on the workspace filesystem. The app was
+started with a test-only in-process Trash opt-in; normal Trash remains disabled.
+The command
+`SEARCH_ARPA_TRASH_REAL_FIXTURE=1 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-sist2-fixture SEARCH_ARPA_TRASH_FIXTURE_ROOT="$FIXTURE" SEARCH_ARPA_TRASH_APP_ROOT="$APP_ROOT" SEARCH_ARPA_TRASH_APP_URL=http://127.0.0.1:53471 SEARCH_ARPA_TRASH_APP_PORT=53471 UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/integration/test_trash_real_fixture.py -q`
+passed **1 test in 10.91 seconds**. It moved only the marked synthetic target,
+verified its private GIO Trash contents, ran sist2's incremental scan and
+SQLite-index workflow, restarted the pinned fixture, and confirmed that
+reconciliation cleared the stale entry after a real document 404. The app,
+container, and fixture files were then stopped and removed.
+
+Chromium E2E against Vite with mocked `/api/*` responses passed **2 tests**
+for selection/cancel behavior and hostile rendering payloads; this is mock-only
+coverage. A separate temporary Chromium inspection against the real synthetic
+app captured and visually checked the search results and image gallery, then
+removed its temporary test and screenshots. The generated JPEG and OCR PNG
+displayed, and CLIP visual search was disabled because `/i` reported no models.
+
+The committed feature passed `./scripts/quality.sh --full --base main` in a
+clean temporary clone. The gate reported **11 checks
+passed**: code quality, pytest, frontend unit/Biome/TypeScript/build, and
+RepoWise health/security/doc-drift. Playwright was skipped because no real-app
+URL and test-secret were configured for that gate; browser checks are recorded
+separately above. In the original checkout, the same command stops at its
+worktree precondition because the user's edit to `docs/IMPLEMENTATION_SPEC.md`
+is still present. That edit was preserved and excluded from the feature commit.
+This does not establish full product acceptance; the limitations below remain.
+
+RepoWise deterministic checks used a temporary Git snapshot that excluded the
+user-modified `docs/IMPLEMENTATION_SPEC.md`. Health analyzed 52 of 71 changed
+files, had zero gate failures at the introduced/high threshold, and reported
+partial analysis scope with five code-like files unanalyzed. Security scanned
+71 changed files and reported zero findings at the high threshold. Doc-drift
+reported zero findings across 42 checked references; its scope was the current
+checkout because the detector did not resolve the temporary snapshot range.
+
+## Recorded commands and fixtures
+
+- **Q — fast quality:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --fast` — passed
+  all 8 checks on 2026-11-30. The script skipped Playwright because its
+  environment variables were not set.
+- **Latest verification after the API route split:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run ruff format src/search_arpa`
+  reported 16 files unchanged; `ruff check src/search_arpa`, `mypy`, and
+  `uv run pytest -q` passed (28 passed, 7 skipped). A fresh
+  `./scripts/quality.sh --fast` passed 8 checks and skipped Playwright. The
+  mocked Chromium suite was recorded as S/X above before the route split; it
+  was not rerun in this turn because this sandbox denied Vite's loopback bind
+  (`listen EPERM` on 127.0.0.1:5173).
+- `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` — 28 passed,
+  7 skipped. The seven skips are opt-in real fixture tests; they are not
+  counted as passes. `pnpm --dir frontend run test:unit` also passed with the
+  synthetic tokenizer/vector/inference cases.
+- **R — real sist2 contract:**
+  `SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14091`
+  `SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-reconcile-check`
+  `SEARCH_ARPA_SIST2_FIXTURE_ROOT="$FIXTURE"`
+  `uv run pytest tests/integration/test_sist2_contract.py -q` — 5 passed.
+  Fixture: only synthetic text, one generated JPEG, a synthetic Trash target,
+  pinned sist2 `4.1.2` SQLite image digest, private HOME/XDG paths, one verified
+  fixture mount, and loopback port 14091.
+- **T — real Trash and reconciliation:**
+  `SEARCH_ARPA_TRASH_REAL_FIXTURE=1`
+  `SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-reconcile-check`
+  `SEARCH_ARPA_TRASH_FIXTURE_ROOT="$FIXTURE"`
+  `SEARCH_ARPA_TRASH_APP_ROOT="$APP_ROOT"`
+  `SEARCH_ARPA_TRASH_APP_URL=http://127.0.0.1:53471`
+  `SEARCH_ARPA_TRASH_APP_PORT=53471`
+  `uv run pytest tests/integration/test_trash_real_fixture.py -q` — 1 passed
+  in 10.95 seconds. The isolated app process used a test-only in-process opt-in
+  for Trash. The test moved only its marked synthetic file to private GIO Trash,
+  checked pre-refresh `/fts/d/{sid}` HTTP 200, ran the pinned CLI's incremental
+  `scan` and `sqlite-index`, restarted the disposable container, then verified
+  a real 404 cleared stale suppression. The normal app keeps Trash disabled.
+- **E — browser reconciliation state:**
+  `SEARCH_ARPA_APP_URL=http://127.0.0.1:53471`
+  `SEARCH_ARPA_TEST_SECRET_FILE="$APP_ROOT/state/search.arpa/bootstrap-secret"`
+  `pnpm --dir frontend exec playwright test --grep 'offers read-only reconciliation'`
+  — 1 passed using Chromium against the synthetic app in default mode; the UI
+  showed reconciliation and disabled Trash.
+- **B — full browser fixture:**
+  `SEARCH_ARPA_APP_URL=http://127.0.0.1:36961`
+  `SEARCH_ARPA_TEST_SECRET_FILE="$APP_ROOT/test-secret"`
+  `SEARCH_ARPA_E2E_TRASH_ENABLED=1`
+  `pnpm --dir frontend exec playwright test` — 5 passed, 1 skipped. The
+  `status` case was skipped because this was the test-only Trash opt-in run;
+  the complementary default-mode E2E had already verified the safe disabled
+  state. Chromium exercised search, image gallery, shift selection, the fixed
+  synthetic refresh wrapper, and actual GIO Trash of only the synthetic target.
+  The app and private Trash used separate synthetic XDG locations; the mapped
+  corpus and Trash data shared the workspace Btrfs filesystem.
+- **W — built wheel:**
+  ```sh
+  UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv build --wheel --out-dir /tmp/search-arpa-wheel-smoke-20261130
+  UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv venv --python 3.13 /tmp/search-arpa-wheel-smoke-20261130/.venv
+  UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_PROJECT_ENVIRONMENT=/tmp/search-arpa-wheel-smoke-20261130/.venv uv sync --locked --project . --no-dev
+  UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv pip install --python /tmp/search-arpa-wheel-smoke-20261130/.venv/bin/python --no-deps --force-reinstall /tmp/search-arpa-wheel-smoke-20261130/search_arpa-0.1.0-py3-none-any.whl
+  ```
+  Launch its `create_app` with an explicit synthetic
+  `AppConfig()` and fetch only `/`, the packaged JavaScript bundle, and the
+  app-local `/api/health`. Results: homepage 200, JavaScript 200 (241,268
+  bytes), app health 200; the wheel contained three static files. No Node
+  process served the installed app.
+- **F — configured refresh command:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_refresh_runs_only_the_explicit_operator_argv -q`
+  — passed with a synthetic Python argv that wrote only under pytest's
+  temporary directory. The endpoint checked the synthetic `/i` contract
+  before and after; this is a process/API test, not an upstream refresh test.
+- **S/X — mocked browser flows:**
+  `SEARCH_ARPA_APP_URL=http://127.0.0.1:18772 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts tests/e2e/rendering-safety-mock.spec.ts`
+  — 2 passed using Chromium against Vite with all `/api/*` responses mocked.
+  They covered index status, select-page, clear-selection, review cancellation
+  without a commit request, and hostile synthetic names, paths, snippets, tags
+  and preview text without injected elements or script execution. These tests
+  made no filesystem changes and are not counted as real integration tests.
+- **C — prepare without commit:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_preparing_then_cancelling_trash_leaves_synthetic_file_untouched -q`
+  — 1 passed. The actual app API prepared a review against a generated
+  temporary regular file while sist2 HTTP was mocked. The test confirmed its
+  bytes remained unchanged, no Trash directory appeared, and no stale journal
+  entry was recorded. It did not call GIO or the commit endpoint.
+- **J — index status:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_reconcile_requires_verified_document_absence_and_trash_stays_disabled -q`
+  — 1 passed against the synthetic HTTP transport. It checked authenticated
+  pending-reconciliation counts before and after a mocked 404; this is not a
+  substitute for the separately recorded real A23 fixture run.
+
+## A01–A30
+
+| ID | Status | Evidence and remaining scope |
+|---|---|---|
+| A01 | Partial | R verified real `/i` and search; W verified the installed wheel's homepage and assets. Empty-state/capability behavior was not exhaustively browser-tested. |
+| A02 | Partial | R found synthetic content and filename terms; real app browser search previously passed. Snippet matching is verified only for the fixture phrase. |
+| A03 | Pass for tested fixture | The pinned sist2 `4.1.2` SQLite fixture scanned a generated PNG with `--ocr-images --ocr-lang eng`; real `/fts/search` found its synthetic OCR word `orange` with `searchInPath: false` (`SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:32769 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-ocr-fixture-20261130 SEARCH_ARPA_SIST2_FIXTURE_ROOT="$FIXTURE" UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/integration/test_sist2_contract.py -q` — 6 passed). PDF OCR remains unverified. |
+| A04 | Partial | Synthetic API test checks quoted lexical query translation. Accents, embedded quotes, special syntax, and explicit syntax-error behavior lack real-fixture coverage. |
+| A05 | Partial | Real index and MIME filters passed. Path, size, date, and PII-tag behavior was not fully verified against sist2. |
+| A06 | Not verified | No tie-heavy or concurrent-index pagination test. |
+| A07 | Partial | Browser keyboard search passed; stale-response races and back/forward restoration lack full E2E coverage. |
+| A08 | Partial | R verified original bytes and thumbnail contract; app preview/download routes were exercised. Range and all content types remain unverified. |
+| A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Real sist2-backed and SVG file-preview cases remain unverified. |
+| A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |
+| A11 | Partial | Missing-model UI is explicitly disabled. Wrong-checkpoint and wrong-dimension model cases were not exercised with real assets. |
+| A12 | Not verified | No PII plugin fixture or present/absent PII-tag coverage. |
+| A13 | Partial | Shift-range browser selection passed against the real synthetic app. A separate mock-only Chromium flow covered select-page and deselect; mode-reset behavior remains incomplete. |
+| A14 | Partial | Mock-only Chromium flow opened and cancelled the review and asserted there was no commit request. A synthetic app API test prepared an intent and confirmed the temporary file and stale journal were unchanged; real sist2-backed cancellation remains unverified. |
+| A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
+| A16 | Partial | Synthetic path/API checks cover changed or unsafe targets and per-item outcomes; missing, inaccessible, and read-only real files were not exercised end to end. |
+| A17 | Partial | Unit/API tests cover session scoping, expiry, invalid references, idempotent replay, and duplicate-key rejection. No exhaustive forged-token/expired-session real mutation suite. |
+| A18 | Partial | Synthetic resolver tests reject traversal, symlink ancestors/files, and hard links. No isolated batch test with every outside-root sentinel case. |
+| A19 | Partial | Archive members are identified and refused in code. No actual archive or rewritten-URL fixture was tested. |
+| A20 | Partial | Unit tests detect identity changes after selection. Concurrent replacement immediately at the GIO call boundary remains unverified and is a documented race. |
+| A21 | Not verified | No overlapping-index same-entry deduplication fixture. |
+| A22 | Partial | Journal unit tests recover in-flight work conservatively. No real process crash around the GIO boundary and restart test. |
+| A23 | Pass for tested fixture | T observed the real stale ID before refresh, ran the documented pinned scan/index CLI sequence, restarted sist2, and cleared suppression only after real `/fts/d/{sid}` 404. J also verifies the authenticated status API reports pending counts around a synthetic reconciliation case. |
+| A24 | Partial | Synthetic API test restored a trashed fixture path and verified it reappears. Not repeated through a real sist2 rescan. |
+| A25 | Partial | Mock API tests verify login, CSRF, origin and unauthenticated rejection. No full real-origin browser attack suite. |
+| A26 | Partial | Mock tests cover incompatible version; R observed SQLite `/status` 500 and the adapter refuses redirects. Timeout/unreachable/schema cases are not all exercised with the real fixture. |
+| A27 | Not verified | No outbound-network-blocked installed-model inference test; no model is installed. |
+| A28 | Partial | Keyboard search, shift selection, and the status panel were inspected in Chromium. Narrow viewport, full focus management, and contrast checks remain. |
+| A29 | Not verified | User-service start/stop/restart acceptance has not been run. |
+| A30 | Partial | Trash stays disabled in normal app runs. GIO rejected the sandbox's internal `/tmp` mount; no permanent-delete fallback exists. Other headless/mount conditions remain untested. |
+
+### M4 refresh control extension
+
+The Status panel exposes **Run configured refresh** only when the operator has
+set a fixed absolute executable and argument list and search.arpa runs as an
+unprivileged user. The endpoint invokes it without a shell, discards output,
+enforces the configured timeout, and checks sist2 `/i` compatibility before
+and after. The synthetic process/API test F verifies those request boundaries.
+The wrapper's actual scan/index/reload behavior must be configured and verified
+by the owner; this extension does not upgrade A23 beyond the disposable real
+fixture result above.
+
+The required remaining gates are listed in [limitations](limitations.md). For
+a deterministic diff analysis without writing to the read-only `.git`, a
+temporary index and object store under `/tmp` captured the working tree while
+excluding the user's modified `docs/IMPLEMENTATION_SPEC.md`. On that snapshot,
+`repowise security check HEAD..<snapshot>` passed with zero findings and
+`repowise doc-drift --check --since HEAD` reported zero findings. RepoWise
+health analyzed 37 of 56 changed files and failed its introduced-high gate
+only for `frontend/src/search/App.tsx` (complexity 173; 1104 lines including
+JSX); it also reported 31 warnings and 4 notes. The earlier critical findings
+in Python route/config/provider code were removed by the route split. This
+health gate remains unresolved; no finding was suppressed.
+
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --full --base
+main` passed its fast checks, skipped Playwright for missing real-app
+environment variables, then stopped at `FAIL worktree: commit all changes
+before the full gate`. The repository mounts `.git` read-only, so a feature
+commit and the full committed-diff gate could not be produced here. The user's
+modified implementation spec was preserved and excluded from the temporary
+RepoWise snapshot. Release acceptance remains partial while these gates and
+the limitations below remain open.

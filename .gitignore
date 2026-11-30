@@ -12,6 +12,7 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 .quality/
+.search-arpa-fixtures/
 .repowise/*
 .ruff_cache/
 .venv/
@@ -23,6 +24,7 @@ htmlcov/
 # Frontend dependencies and generated artifacts
 node_modules/
 dist/
+src/search_arpa/static/
 coverage/
 playwright-report/
 test-results/

@@ -1,0 +1,17 @@
+[server]
+host = "127.0.0.1"
+port = 8765
+allowed_origins = ["http://127.0.0.1:8765"]
+
+[sist2]
+# Replace this with the owner's own local/private sist2 web endpoint.
+base_url = "http://127.0.0.1:4090"
+allowed_origins = ["http://127.0.0.1:4090"]
+backend = "sqlite"
+supported_version = "4.1.2"
+timeout_seconds = 5.0
+
+[refresh]
+# Disabled unless the operator supplies one fixed local wrapper command.
+command = []
+timeout_seconds = 1800

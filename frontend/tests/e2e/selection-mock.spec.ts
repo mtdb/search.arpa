@@ -1,0 +1,179 @@
+import type { Page, Route } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+const refs = ["synthetic:1", "synthetic:2", "synthetic:3"];
+
+test("mocked selection clears and cancelling review never commits Trash", async ({
+  page,
+}) => {
+  const mock = await installSelectionMocks(page);
+  await signInAndSearch(page);
+  await verifySelectAndClear(page);
+  await reviewAndCancel(page);
+  expect(mock.commits()).toBe(0);
+});
+
+async function installSelectionMocks(page: Page) {
+  const state = { authenticated: false, commits: 0 };
+  await page.route("**/api/**", (route) => routeSelectionMock(route, state));
+  return { commits: () => state.commits };
+}
+
+async function routeSelectionMock(
+  route: Route,
+  state: { authenticated: boolean; commits: number },
+) {
+  const request = route.request();
+  const path = new URL(request.url()).pathname;
+  if (path === "/api/session") {
+    return route.fulfill({ json: sessionResponse(state.authenticated) });
+  }
+  if (path === "/api/login") {
+    state.authenticated = true;
+    return route.fulfill({ json: { authenticated: true } });
+  }
+  if (path === "/api/capabilities") {
+    return route.fulfill({ json: capabilityResponse() });
+  }
+  if (path === "/api/facets") {
+    return route.fulfill({ json: { mime_types: [], tags: [] } });
+  }
+  if (path === "/api/index/status") {
+    return route.fulfill({
+      json: { pending_reconciliation: 0, refresh_available: false },
+    });
+  }
+  if (path === "/api/search") {
+    return route.fulfill({ json: searchResponse() });
+  }
+  if (path === "/api/trash/prepare") {
+    expect(request.postDataJSON()).toEqual({ refs });
+    return route.fulfill({ json: reviewResponse() });
+  }
+  if (path === "/api/trash/commit") {
+    state.commits += 1;
+    return route.fulfill({
+      status: 500,
+      json: { detail: "unexpected commit" },
+    });
+  }
+  return route.fulfill({ status: 404, json: { detail: "unexpected route" } });
+}
+
+function sessionResponse(authenticated: boolean) {
+  return {
+    authenticated,
+    csrf_token: authenticated ? "synthetic-csrf" : null,
+  };
+}
+
+function capabilityResponse() {
+  return {
+    upstream_reachable: true,
+    compatible: true,
+    version: "4.1.2",
+    backend: "sqlite",
+    indices: [{ id: 1, name: "synthetic" }],
+    models: [],
+    features: {
+      lexical_search: true,
+      thumbnail_preview: true,
+      text_preview: true,
+      visual_search: false,
+      trash: true,
+      reconcile: false,
+      refresh: false,
+      reason: null,
+    },
+  };
+}
+
+function searchResponse() {
+  return {
+    items: refs.map((ref, index) => ({
+      ref,
+      index_id: "1",
+      name: `synthetic-${index + 1}.txt`,
+      display_path: `/synthetic/synthetic-${index + 1}.txt`,
+      mime_type: "text/plain",
+      size_bytes: 10,
+      modified_at: null,
+      snippet: null,
+      tags: [],
+      thumbnail_available: false,
+      archive_member: false,
+      thumbnail_url: null,
+      actions: { preview: true, download: true, trash: true },
+    })),
+    next_cursor: null,
+    total: 3,
+    total_relation: "eq",
+    warnings: [],
+  };
+}
+
+function reviewResponse() {
+  return {
+    intent_id: "synthetic-intent",
+    expires_at: Date.now() / 1000 + 60,
+    eligible_count: 3,
+    eligible_bytes: 30,
+    items: refs.map((ref, index) => ({
+      ref,
+      index_id: "1",
+      name: `synthetic-${index + 1}.txt`,
+      display_path: `/synthetic/synthetic-${index + 1}.txt`,
+      local_path: `/isolated/synthetic-${index + 1}.txt`,
+      size_bytes: 10,
+      eligible: true,
+      reason: null,
+    })),
+  };
+}
+
+async function signInAndSearch(page: Page) {
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill("synthetic-only");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Status" }).click();
+  await expect(
+    page.getByText("No stale results awaiting reconciliation."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Status" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await search.fill("synthetic");
+  await search.press("Enter");
+  await expect(selectableFiles(page)).toHaveCount(3);
+}
+
+async function verifySelectAndClear(page: Page) {
+  const checkboxes = selectableFiles(page);
+  await page
+    .getByRole("button", { name: "Select eligible files on this page" })
+    .click();
+  await expect(page.getByLabel("Selected files")).toContainText("3 selected");
+  await page.getByRole("button", { name: "Deselect all" }).click();
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  for (let index = 0; index < 3; index += 1) {
+    await expect(checkboxes.nth(index)).not.toBeChecked();
+  }
+}
+
+async function reviewAndCancel(page: Page) {
+  await page
+    .getByRole("button", { name: "Select eligible files on this page" })
+    .click();
+  await page.getByRole("button", { name: "Send to Trash" }).click();
+  const review = page.getByRole("dialog", {
+    name: "Review files to send to Trash",
+  });
+  await expect(review.getByText("3 eligible")).toBeVisible();
+  await review.getByRole("button", { name: "Close" }).click();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByLabel("Selected files")).toContainText("3 selected");
+}
+
+function selectableFiles(page: Page) {
+  return page.locator('input[type="checkbox"][aria-label^="Select "]');
+}
