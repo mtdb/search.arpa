@@ -71,8 +71,9 @@ concurrent writers, restart reconciliation after an actual crash, every
 FreeDesktop Trash implementation, or M3's full A13–A22 acceptance set.
 Path-based GIO retains a documented rename race.
 
-The app cannot verify a scan's coverage. Native user-service lifecycle
-acceptance remains a release blocker. The read-only
+The app cannot verify a scan's coverage. A transient systemd user-service
+start/restart/stop check passed with isolated config and state; installing and
+enabling the persistent example unit remains a release blocker. The read-only
 `doctor` command checks configuration, `/i`
 compatibility, mappings, and local GIO availability; it cannot prove model
 compatibility or a specific mount's Trash behavior. M4 and M5 are partial.

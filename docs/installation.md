@@ -108,8 +108,16 @@ systemctl --user enable --now search-arpa.service
 systemctl --user status search-arpa.service
 ```
 
-This unit is a starting point and has not yet passed the M4 service lifecycle
-acceptance checks. Stop it with `systemctl --user disable --now
+This unit is a starting point. The app passed a transient user-service
+start/restart/stop smoke check with isolated config and state, but this example
+has not been installed and enabled as a persistent unit. Run this command to
+repeat the transient check:
+
+```sh
+UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run python scripts/verify_user_service.py
+```
+
+Stop an installed unit with `systemctl --user disable --now
 search-arpa.service`. Removing app state is a separate, intentional operator
 action; uninstalling search.arpa never removes sist2 or its indexes.
 
