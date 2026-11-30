@@ -135,6 +135,42 @@ test("shows the compatibility reason without sending an unsupported search", asy
   expect(searchRequests).toEqual([]);
 });
 
+test("shows capability discovery error without issuing search", async ({
+  page,
+}) => {
+  const searchRequests: string[] = [];
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/session") {
+      return route.fulfill({
+        json: { authenticated: true, csrf_token: "synthetic-csrf" },
+      });
+    }
+    if (path === "/api/capabilities") {
+      return route.fulfill({
+        status: 502,
+        json: { detail: "synthetic sist2 connection failure" },
+      });
+    }
+    if (path === "/api/facets") {
+      return route.fulfill({ json: { mime_types: [], tags: [] } });
+    }
+    if (path === "/api/index/status") {
+      return route.fulfill({
+        json: { pending_reconciliation: 0, refresh_available: false },
+      });
+    }
+    if (path === "/api/search") searchRequests.push(path);
+    return route.fulfill({ status: 404, json: { detail: "unexpected route" } });
+  });
+
+  await page.goto("/search?q=synthetic");
+  await expect(page.getByRole("alert")).toHaveText(
+    "synthetic sist2 connection failure",
+  );
+  expect(searchRequests).toEqual([]);
+});
+
 test("keeps search controls within a 375px viewport", async ({
   page,
 }, testInfo) => {
