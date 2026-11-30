@@ -78,7 +78,7 @@ UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy \
 uv run pytest tests/integration/test_sist2_contract.py::test_real_overlapping_indices_deduplicate_trash_and_suppress_both_records -q
 ```
 
-`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **35
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **36
 passed, 10 skipped**. The skips are opt-in integrations that were not enabled in
 that general run; the real HTTP and Trash checks listed above were run
 separately. `SEARCH_ARPA_APP_URL=http://127.0.0.1:19873 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts tests/e2e/rendering-safety-mock.spec.ts` passed **2 tests** using mocked API responses and Chromium.
@@ -258,7 +258,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
 | A16 | Partial | Synthetic API/filesystem tests confirmed missing and read-only targets are ineligible, while a file disappearing after review receives a per-item refused outcome. A synthetic outside-root sentinel and private Trash remained untouched; no inaccessible real mount was tested. |
 | A17 | Partial | Unit/API tests cover session scoping, expiry, invalid references, idempotent replay, and duplicate-key rejection. No exhaustive forged-token/expired-session real mutation suite. |
-| A18 | Partial | Synthetic resolver tests reject traversal, symlink ancestors/files, and hard links. No isolated batch test with every outside-root sentinel case. |
+| A18 | Partial | Synthetic resolver tests reject traversal, symlink ancestors/files, and hard links. An API test replaced a selected fixture file with a symlink to an outside synthetic sentinel; commit refused it and preserved the sentinel. Other batch cases remain. |
 | A19 | Partial | Archive members are identified and refused in code. No actual archive or rewritten-URL fixture was tested. |
 | A20 | Partial | A synthetic API/filesystem test atomically replaced a reviewed file before commit; the operation was refused and the replacement remained intact. Concurrent replacement at the GIO call boundary remains unverified and is a documented race. |
 | A21 | Pass for tested fixture | The pinned real sist2 fixture indexed one synthetic file under two indexes. The real app returned both hits, deduplicated prepare to one action, performed one GIO Trash move, preserved an outside sentinel, then suppressed both results. Other overlapping mount aliases remain untested. |

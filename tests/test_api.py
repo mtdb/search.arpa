@@ -722,7 +722,9 @@ def test_preparing_then_cancelling_trash_leaves_synthetic_file_untouched(
     run_api(app, scenario)
 
 
-@pytest.mark.parametrize("failure", ["missing", "read-only", "disappeared", "replaced"])
+@pytest.mark.parametrize(
+    "failure", ["missing", "read-only", "disappeared", "replaced", "symlinked"]
+)
 def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
     local_filesystem_tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -777,7 +779,7 @@ def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
             headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
         )
         assert review.status_code == 200
-        if failure not in {"disappeared", "replaced"}:
+        if failure not in {"disappeared", "replaced", "symlinked"}:
             item = review.json()["items"][0]
             assert review.json()["eligible_count"] == 0
             assert review.json()["intent_id"] is None
@@ -789,10 +791,13 @@ def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
         assert review_data["eligible_count"] == 1
         if failure == "disappeared":
             target.unlink()
-        else:
+        elif failure == "replaced":
             replacement = note_directory / "replacement-staging.txt"
             replacement.write_bytes(replacement_content)
             os.replace(replacement, target)
+        else:
+            target.unlink()
+            target.symlink_to(outside)
         committed = await client.post(
             "/api/trash/commit",
             json={
@@ -815,6 +820,9 @@ def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
             assert target.read_bytes() == expected_content
         elif failure == "replaced":
             assert target.read_bytes() == replacement_content
+        elif failure == "symlinked":
+            assert target.is_symlink()
+            assert target.resolve(strict=True) == outside
         elif failure in {"missing", "disappeared"}:
             assert not target.exists()
     finally:
