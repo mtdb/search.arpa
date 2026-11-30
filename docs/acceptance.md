@@ -110,6 +110,18 @@ passed against the pinned disposable fixture as recorded above. The narrow
 viewport screenshot showing the complete filter panel was visually inspected
 and removed.
 
+**Visual compatibility explanation — 2026-11-30:** mock-only Chromium verified
+registered model metadata in Status and the inline Visual compatibility
+explanation in Images mode. A separate 375px viewport run verified that the
+Images controls and explanation do not cause horizontal overflow. Both tests
+used the Vite app shell with synthetic API responses; no model, vector query,
+or real upstream Visual request was made. The responsive screenshot contained
+only synthetic data, was visually inspected, and was removed. Commands:
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:5173 pnpm --dir frontend exec playwright test tests/e2e/search-navigation-mock.spec.ts --grep 'discloses registered model metadata'`
+— **1 passed**;
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:19231 pnpm --dir frontend exec playwright test tests/e2e/search-navigation-mock.spec.ts --grep '375px viewport'`
+— **1 passed**.
+
 **Real-app selection reset flow — 2026-11-30:** a fresh fixture pinned to sist2
 4.1.2 (`sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99`)
 indexed ten generated text records. The app used separate fixture-local config,
