@@ -990,6 +990,8 @@ def test_preparing_then_cancelling_trash_leaves_synthetic_file_untouched(
         "missing",
         "read-only",
         "inaccessible",
+        "directory",
+        "fifo",
         "disappeared",
         "replaced",
         "symlinked",
@@ -1013,7 +1015,11 @@ def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
     target = note_directory / "local-note.txt"
     expected_content = b"Synthetic local note and text.\n"
     replacement_content = b"Synthetic replacement remains here.\n"
-    if failure != "missing":
+    if failure == "directory":
+        target.mkdir(mode=0o700)
+    elif failure == "fifo":
+        os.mkfifo(target, 0o600)
+    elif failure != "missing":
         target.write_bytes(expected_content)
     outside = tmp_path / "outside-synthetic-sentinel.txt"
     outside_content = b"outside synthetic sentinel remains intact\n"
@@ -1098,6 +1104,9 @@ def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
         elif failure == "symlinked":
             assert target.is_symlink()
             assert target.resolve(strict=True) == outside
+        elif failure in {"directory", "fifo"}:
+            assert target.exists()
+            assert not target.is_file()
         elif failure in {"missing", "disappeared"}:
             assert not target.exists()
     finally:
