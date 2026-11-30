@@ -13,6 +13,45 @@ test("mocked selection clears and cancelling review never commits Trash", async 
   expect(mock.commits()).toBe(0);
 });
 
+test("filter changes and browser history clear transient selection", async ({
+  page,
+}) => {
+  await installSelectionMocks(page);
+  await signInAndSearch(page);
+
+  const checkboxes = selectableFiles(page);
+  const selectPage = page.getByRole("button", {
+    name: "Select eligible files on this page",
+  });
+
+  await selectPage.click();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByLabel("Index").selectOption("2");
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/index_id=2/);
+
+  await selectPage.click();
+  await page.getByLabel("File type").selectOption("application/pdf");
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/mime_type=application%2Fpdf/);
+
+  await selectPage.click();
+  await page.getByLabel("Tag").selectOption("synthetic.tag");
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/tag=synthetic.tag/);
+
+  await selectPage.click();
+  await expect(page.getByLabel("Selected files")).toContainText("3 selected");
+  await page.goBack();
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  for (let index = 0; index < 3; index += 1) {
+    await expect(checkboxes.nth(index)).not.toBeChecked();
+  }
+});
+
 async function installSelectionMocks(page: Page) {
   const state = { authenticated: false, commits: 0 };
   await page.route("**/api/**", (route) => routeSelectionMock(route, state));
@@ -36,7 +75,15 @@ async function routeSelectionMock(
     return route.fulfill({ json: capabilityResponse() });
   }
   if (path === "/api/facets") {
-    return route.fulfill({ json: { mime_types: [], tags: [] } });
+    return route.fulfill({
+      json: {
+        mime_types: [
+          { mime_type: "text/plain", count: 2 },
+          { mime_type: "application/pdf", count: 1 },
+        ],
+        tags: [{ tag: "synthetic.tag", count: 1 }],
+      },
+    });
   }
   if (path === "/api/index/status") {
     return route.fulfill({
@@ -73,7 +120,10 @@ function capabilityResponse() {
     compatible: true,
     version: "4.1.2",
     backend: "sqlite",
-    indices: [{ id: 1, name: "synthetic" }],
+    indices: [
+      { id: 1, name: "synthetic-a" },
+      { id: 2, name: "synthetic-b" },
+    ],
     models: [],
     features: {
       lexical_search: true,
