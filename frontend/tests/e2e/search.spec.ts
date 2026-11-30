@@ -285,6 +285,11 @@ test("shows a generated image in the gallery", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Visual unavailable" }),
   ).toBeDisabled();
+  await expect(
+    page.getByText(
+      "Visual search stays disabled until a compatible local encoder, tokenizer, and indexed vectors are verified.",
+    ),
+  ).toBeVisible();
   await expect(page.locator(".image-button img").first()).toHaveAttribute(
     "src",
     /\/api\/files\//,

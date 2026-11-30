@@ -91,6 +91,20 @@ test("discloses registered model metadata while keeping Visual unavailable", asy
       "Visual search is disabled pending model compatibility checks.",
     ),
   ).toBeVisible();
+
+  await page.getByRole("button", { name: "Status" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.fill("synthetic");
+  await page.getByRole("button", { name: "Images", exact: true }).click();
+  await expect(page).toHaveURL(/view=images/);
+  await expect(
+    page.getByRole("button", { name: "Visual unavailable" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText(
+      "Visual search stays disabled until a compatible local encoder, tokenizer, and indexed vectors are verified.",
+    ),
+  ).toBeVisible();
 });
 
 test("keeps search controls within a 375px viewport", async ({

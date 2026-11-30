@@ -167,6 +167,7 @@ function ImageSearchMode() {
         Text
       </button>
       <button
+        aria-describedby="visual-search-status"
         disabled
         title="No compatible local CLIP model is available."
         type="button"
@@ -174,6 +175,10 @@ function ImageSearchMode() {
         Visual unavailable
       </button>
       <span>Text search uses filenames and indexed text.</span>
+      <span id="visual-search-status">
+        Visual search stays disabled until a compatible local encoder,
+        tokenizer, and indexed vectors are verified.
+      </span>
     </fieldset>
   );
 }
