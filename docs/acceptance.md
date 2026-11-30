@@ -438,6 +438,14 @@ checkout because the detector did not resolve the temporary snapshot range.
   byte-for-byte unchanged and no private Trash was created. Refused paths did
   not invoke GIO. This does not test permission behavior on a separate or
   read-only mounted filesystem.
+- **A18 — path-boundary and Trash regression suite:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_trash_paths.py tests/test_api.py::test_trash_failures_are_refused_without_touching_synthetic_outside_data -q`
+  — **21 passed** as UID 1000. Real synthetic filesystem cases refused
+  traversal, absolute and ambiguous path fields, symlinked ancestors/files,
+  hard links, non-regular files, changed identities and outside-sentinel
+  replacement. The suite also exercised one actual GIO move into a private
+  XDG Trash containing only a marked synthetic file. Cross-device `st_dev`
+  refusal is covered by mocked metadata, not a real mount.
 - **A19 — rewritten index refusal:**
   `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_rewritten_index_cannot_map_to_a_local_trash_target -q`
   — **2 passed**. Synthetic `/i` responses with absolute and path-relative
@@ -576,7 +584,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
 | A16 | Pass for tested synthetic path cases | The targeted eight-case API/filesystem matrix ran as unprivileged UID 1000 with GIO installed. Missing, mode-read-only, mode-inaccessible, directory, FIFO, disappeared-after-review, replaced, and symlinked targets were refused; the outside sentinel stayed unchanged and no Trash entry was created. Separate/read-only mount permission behavior remains untested. |
 | A17 | Pass for tested API and GIO fixture paths | Synthetic API tests tamper with a signed file reference and reject it with 404, reject an unknown intent ID with 404, reject an expired intent with 410, and reject a valid intent from another authenticated session with 404; each leaves the marked target unchanged and creates no Trash entry. The real private-GIO API integration test replays a completed request with its original key, rejects a different key with 409, and verifies the private Trash still contains exactly one item. These checks do not cover a full browser attack suite. |
-| A18 | Partial | Synthetic resolver/API tests reject traversal, symlink ancestors/files, hard links, directories, and FIFOs. A unit regression mocks a different `st_dev` on both a parent directory and target file and verifies filesystem-boundary refusal; it does not create a real mount. An API test replaced a selected fixture file with a symlink to an outside synthetic sentinel; commit refused it and preserved the sentinel. Other batch cases and real cross-device mounts remain unverified. |
+| A18 | Pass for tested synthetic path cases | The 21-test unprivileged suite covers traversal, absolute/ambiguous path fields, symlink ancestors/files, hard links, directories/FIFOs, changed identity, and replacement with an outside synthetic sentinel; it also performs one actual GIO move of a marked synthetic file to private XDG Trash. Cross-device `st_dev` refusal has mocked metadata coverage only, and real cross-device mounts plus other batch combinations remain unverified. |
 | A19 | Partial | A real pinned fixture search returned a synthetic ZIP member with path `synthetic-archive.zip#`; its `/f/{sid}` route served the backing ZIP. The adapter marks the hit as a member, and the opt-in app test verifies preview, download, and Trash preparation are refused while archive bytes remain unchanged. A second pinned fixture returned a real 308 from `/f/{sid}` for a non-empty `rewriteUrl`; the direct probe did not follow its Location. Synthetic API tests reject local Trash mappings for absolute and relative rewrites, while a live empty-`rewriteUrl` fixture probe verifies the normal 4.1.2 mapping metadata. Nested archives and other formats remain unverified. |
 | A20 | Partial | A synthetic API/filesystem test atomically replaced a reviewed file before commit; the operation was refused and the replacement remained intact. Concurrent replacement at the GIO call boundary remains unverified and is a documented race. |
 | A21 | Pass for tested fixture | The pinned real sist2 fixture indexed one synthetic file under two indexes. The real app returned both hits, deduplicated prepare to one action, performed one GIO Trash move, preserved an outside sentinel, then suppressed both results. Other overlapping mount aliases remain untested. |
