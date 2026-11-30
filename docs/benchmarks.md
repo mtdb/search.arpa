@@ -40,12 +40,16 @@ specification targets as if they were release results.
 
 ## Measured build artifact
 
-- Build: `pnpm --dir frontend run build`
-- Toolchain: Node 24.16.0, pnpm 12.18.0, Vite 8.4.0
-- Output: JavaScript 232.88 kB (72.63 kB gzip), CSS 7.63 kB (2.36 kB gzip),
-  HTML 0.44 kB (0.27 kB gzip)
-- This is the frontend asset size only; it is not a page-load or performance
-  measurement.
+- Build command: `pnpm --dir frontend run build`
+- Toolchain: Linux 7.3.5-2-cachyos x86_64, Node 24.16.0, pnpm 12.18.0,
+  Vite 8.4.0
+- Output: JavaScript 259.29 kB (79.44 kB gzip), CSS 9.79 kB (2.75 kB gzip),
+  HTML 0.44 kB (0.28 kB gzip), **82.47 kB total gzip**.
+- The production app does not import the local CLIP inference module yet; this
+  is the lexical/gallery bundle only. The separately tested ONNX runtime smoke
+  is not included in this production-size measurement.
+- This measures generated asset size only. It is not a page-load or runtime
+  performance measurement.
 
 The browser inspection used Chromium 156.0.8078.79 at a 1280x900 viewport with
 the three-document synthetic fixture. Home, lexical results, and the image
