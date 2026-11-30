@@ -25,6 +25,59 @@ test.beforeAll(() => {
     throw new Error("the synthetic app secret file does not exist");
 });
 
+test("rejects Host, media, CSRF, and Origin attacks over real HTTP", async ({
+  page,
+}) => {
+  const fixtureResponse = await page.request.get(
+    `${appUrl}/__synthetic_fixture/security`,
+  );
+  expect(fixtureResponse.status()).toBe(200);
+  expect(await fixtureResponse.json()).toEqual({
+    fixture: "search-arpa-synthetic-security",
+    synthetic: true,
+    index_mappings: 0,
+    upstream_transport: "httpx.MockTransport",
+    upstream_origin: "http://127.0.0.1:14091",
+  });
+
+  const badHost = await page.request.get(`${appUrl}/api/session`, {
+    headers: { Host: "attacker.invalid" },
+  });
+  expect(badHost.status()).toBe(403);
+  expect(badHost.headers()["cache-control"]).toBe("no-store");
+
+  const unauthenticatedMedia = await page.request.get(
+    `${appUrl}/api/files/not-a-reference/preview`,
+  );
+  expect(unauthenticatedMedia.status()).toBe(401);
+
+  await page.goto(appUrl);
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel("Search local files").waitFor();
+
+  const sessionResponse = await page.request.get(`${appUrl}/api/session`);
+  const session = (await sessionResponse.json()) as {
+    csrf_token: string | null;
+  };
+  expect(typeof session.csrf_token).toBe("string");
+
+  const missingCsrf = await page.request.post(`${appUrl}/api/search`, {
+    data: { query: "synthetic" },
+    headers: { Origin: appUrl },
+  });
+  expect(missingCsrf.status()).toBe(403);
+
+  const wrongOrigin = await page.request.post(`${appUrl}/api/search`, {
+    data: { query: "synthetic" },
+    headers: {
+      Origin: "http://attacker.invalid",
+      "X-CSRF-Token": session.csrf_token ?? "",
+    },
+  });
+  expect(wrongOrigin.status()).toBe(403);
+});
+
 test("searches the synthetic text fixture with keyboard input", async ({
   page,
 }) => {
