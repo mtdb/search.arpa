@@ -348,15 +348,9 @@ def normalize_result(
     display_path = f"{path.rstrip('/')}/{filename}" if path else filename
     mime = source.get("mime")
     size = source.get("size")
-    highlights = hit.get("highlight")
-    snippet = None
-    if isinstance(highlights, dict):
-        value = highlights.get("content") or highlights.get("name")
-        if isinstance(value, str):
-            snippet = _highlight_segments(_unescape(value))
-    tags = source.get("tag", [])
-    raw_sort = hit.get("sort")
-    sort_values = [str(part) for part in raw_sort] if isinstance(raw_sort, list) else []
+    snippet = _normalized_snippet(hit)
+    tags = _normalized_tags(source)
+    sort_values = _sort_values(hit)
     return SearchResult(
         ref=encode_ref(
             ReferenceClaims(
@@ -381,14 +375,36 @@ def normalize_result(
         size_bytes=size if isinstance(size, int) else None,
         modified_at=_mtime_iso(sort_values, sort_field),
         snippet=snippet,
-        tags=[tag for tag in tags if isinstance(tag, str)]
-        if isinstance(tags, list)
-        else [],
+        tags=tags,
         thumbnail_available=isinstance(source.get("thumbnail"), int)
         and source.get("thumbnail", 0) > 0,
         archive_member=archive_member,
         sort=sort_values,
     )
+
+
+def _normalized_snippet(hit: dict[str, Any]) -> list[dict[str, str]] | None:
+    highlights = hit.get("highlight")
+    if not isinstance(highlights, dict):
+        return None
+    value = highlights.get("content") or highlights.get("name")
+    if not isinstance(value, str):
+        return None
+    return _highlight_segments(_unescape(value))
+
+
+def _normalized_tags(source: dict[str, Any]) -> list[str]:
+    tags = source.get("tag", [])
+    if not isinstance(tags, list):
+        return []
+    return [tag for tag in tags if isinstance(tag, str)]
+
+
+def _sort_values(hit: dict[str, Any]) -> list[str]:
+    values = hit.get("sort")
+    if not isinstance(values, list):
+        return []
+    return [str(value) for value in values]
 
 
 def _mtime_iso(sort_values: list[str], sort_field: str | None) -> str | None:

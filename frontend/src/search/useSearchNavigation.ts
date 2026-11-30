@@ -185,21 +185,19 @@ function launchSearch(
   } = options;
   const term = query.trim();
   if (!term) return;
-  const params = new URLSearchParams({ q: term });
-  if (nextView !== "all") params.set("view", nextView);
+  const changed = nextView !== view;
   const index = nextView === view ? selectedIndex : "";
   const mime = nextView === view ? selectedMime : "";
   const tags = nextView === view ? selectedTags : [];
   const sort = sortOverride ?? selectedSort;
-  if (index) params.set("index_id", index);
-  if (mime) params.set("mime_type", mime);
-  for (const tag of tags) params.append("tag", tag);
-  if (sort !== "relevance") params.set("sort", sort);
-  window.history.pushState({}, "", `/search?${params.toString()}`);
+  window.history.pushState(
+    {},
+    "",
+    buildSearchUrl(term, nextView, index, mime, tags, sort),
+  );
   setItems([]);
   setWarnings([]);
   clearSelection();
-  const changed = nextView !== view;
   if (changed) {
     setSelectedMime("");
     setSelectedTags([]);
@@ -221,6 +219,23 @@ function launchSearch(
     ),
     sort,
   );
+}
+
+function buildSearchUrl(
+  query: string,
+  view: SearchView,
+  index: string,
+  mime: string,
+  tags: string[],
+  sort: SearchSort,
+): string {
+  const params = new URLSearchParams({ q: query });
+  if (view !== "all") params.set("view", view);
+  if (index) params.set("index_id", index);
+  if (mime) params.set("mime_type", mime);
+  for (const tag of tags) params.append("tag", tag);
+  if (sort !== "relevance") params.set("sort", sort);
+  return `/search?${params.toString()}`;
 }
 
 function shouldStartInitialSearch(

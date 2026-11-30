@@ -53,6 +53,13 @@ values were rendered as UTC ISO dates only in that sort mode. Command:
 `SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14094 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-sort-20261130-sist2 SEARCH_ARPA_SIST2_FIXTURE_ROOT=/tmp/search-arpa-sort-fixture.HxfJFb UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run pytest tests/integration/test_sist2_contract.py::test_real_app_filters_and_search_after_preserve_fixture_results -q`
 — **1 passed**, one existing Starlette/httpx deprecation warning. The fixture
 container and synthetic files were removed after verification.
+After extracting the search-navigation and result-normalization helpers, the
+same test passed again on a fresh minimal fixture at `127.0.0.1:14095`, with
+the same pinned digest, controlled synthetic sort records, and verified
+mount/HOME/XDG isolation. Command:
+`SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14095 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-sort-refactor-20261130 SEARCH_ARPA_SIST2_FIXTURE_ROOT=/tmp/search-arpa-sort-refactor.luY890 UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run pytest tests/integration/test_sist2_contract.py::test_real_app_filters_and_search_after_preserve_fixture_results -q`
+— **1 passed**, the same existing deprecation warning. That fixture was also
+removed after the run.
 The run emitted one Starlette deprecation warning for its `httpx` TestClient
 bridge; no warning was suppressed.
 
