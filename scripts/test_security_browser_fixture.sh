@@ -8,32 +8,39 @@ ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
 cd "$ROOT" || exit 2
 
 APP_PORT=18767
+ATTACKER_PORT=18768
 APP_ORIGIN="http://127.0.0.1:$APP_PORT"
+ATTACKER_ORIGIN="http://127.0.0.1:$ATTACKER_PORT"
 FIXTURE_ROOT=$(mktemp -d /tmp/search-arpa-security-e2e.XXXXXX)
 APP_PID=
+ATTACKER_PID=
 
 cleanup() {
   if [[ -n $APP_PID ]]; then
     kill "$APP_PID" 2>/dev/null || true
     wait "$APP_PID" 2>/dev/null || true
   fi
+  if [[ -n $ATTACKER_PID ]]; then
+    kill "$ATTACKER_PID" 2>/dev/null || true
+    wait "$ATTACKER_PID" 2>/dev/null || true
+  fi
   rm -rf "$FIXTURE_ROOT"
 }
 trap cleanup EXIT INT TERM
 
-python - "$APP_PORT" <<'PY'
+python - "$APP_PORT" "$ATTACKER_PORT" <<'PY'
 import socket
 import sys
 
-port = int(sys.argv[1])
-sock = socket.socket()
-try:
-    sock.bind(("127.0.0.1", port))
-except OSError as error:
-    print(f"security fixture: dedicated port {port} is unavailable: {error}", file=sys.stderr)
-    raise SystemExit(2)
-finally:
-    sock.close()
+for port in map(int, sys.argv[1:]):
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", port))
+    except OSError as error:
+        print(f"security fixture: dedicated port {port} is unavailable: {error}", file=sys.stderr)
+        raise SystemExit(2)
+    finally:
+        sock.close()
 PY
 
 mkdir -m 700 \
@@ -51,14 +58,19 @@ export XDG_CONFIG_HOME="$FIXTURE_ROOT/config"
 export XDG_STATE_HOME="$FIXTURE_ROOT/state"
 export XDG_DATA_HOME="$FIXTURE_ROOT/data"
 export SEARCH_ARPA_APP_URL=$APP_ORIGIN
+export SEARCH_ARPA_ATTACKER_URL=$ATTACKER_ORIGIN
 export SEARCH_ARPA_TEST_SECRET_FILE="$FIXTURE_ROOT/secret"
 export UV_CACHE_DIR=${SEARCH_ARPA_UV_CACHE_DIR:-/tmp/search-arpa-uv-cache}
 
 uv run python tests/fixtures/serve_synthetic_security_app.py \
   >"$FIXTURE_ROOT/app.log" 2>&1 &
 APP_PID=$!
+uv run python tests/fixtures/serve_synthetic_attacker.py \
+  >"$FIXTURE_ROOT/attacker.log" 2>&1 &
+ATTACKER_PID=$!
 
-python - "$APP_PID" "$APP_ORIGIN/__synthetic_fixture/security" <<'PY'
+python - "$APP_PID" "$APP_ORIGIN/__synthetic_fixture/security" \
+  "$ATTACKER_PID" "$ATTACKER_ORIGIN/__synthetic_attacker_fixture" <<'PY'
 import json
 import os
 import sys
@@ -66,8 +78,7 @@ import time
 from urllib.error import URLError
 from urllib.request import urlopen
 
-pid = int(sys.argv[1])
-url = sys.argv[2]
+app_pid, app_url, attacker_pid, attacker_url = sys.argv[1:]
 expected = {
     "fixture": "search-arpa-synthetic-security",
     "synthetic": True,
@@ -76,15 +87,18 @@ expected = {
     "upstream_origin": "http://127.0.0.1:14091",
 }
 for _ in range(60):
+    for pid, name in ((app_pid, "app"), (attacker_pid, "attacker")):
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            raise SystemExit(f"security fixture: {name} process exited before readiness")
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        raise SystemExit("security fixture: app process exited before readiness")
-    try:
-        with urlopen(url, timeout=0.25) as response:
-            fixture = json.load(response)
-        if fixture == expected:
-            print("security fixture: synthetic endpoint and zero filesystem mappings verified")
+        with urlopen(app_url, timeout=0.25) as response:
+            app_fixture = json.load(response)
+        with urlopen(attacker_url, timeout=0.25) as response:
+            attacker_fixture = response.read().decode()
+        if app_fixture == expected and attacker_fixture == "search-arpa-synthetic-attacker":
+            print("security fixture: synthetic endpoints and zero filesystem mappings verified")
             break
     except (OSError, URLError, json.JSONDecodeError):
         time.sleep(0.1)

@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 const appUrl = process.env.SEARCH_ARPA_APP_URL ?? "http://127.0.0.1:18766";
 const secretFile = process.env.SEARCH_ARPA_TEST_SECRET_FILE;
+const attackerUrl = process.env.SEARCH_ARPA_ATTACKER_URL;
 const trashEnabled = process.env.SEARCH_ARPA_E2E_TRASH_ENABLED === "1";
 
 function localOrigin(value: string): boolean {
@@ -76,6 +77,24 @@ test("rejects Host, media, CSRF, and Origin attacks over real HTTP", async ({
     },
   });
   expect(wrongOrigin.status()).toBe(403);
+
+  expect(attackerUrl).toBeTruthy();
+  expect(new URL(attackerUrl ?? appUrl).origin).not.toBe(appUrl);
+  const attackerFixture = await page.request.get(
+    `${attackerUrl}/__synthetic_attacker_fixture`,
+  );
+  expect(attackerFixture.status()).toBe(200);
+  expect(await attackerFixture.text()).toBe("search-arpa-synthetic-attacker");
+  await page.goto(attackerUrl ?? appUrl);
+  await expect(page.getByText("search-arpa-synthetic-attacker")).toBeVisible();
+  await page.getByRole("button", { name: "Send cross-origin logout" }).click();
+  await expect(page.locator("body")).toContainText(
+    "request origin is not allowed",
+  );
+
+  const sessionAfterAttack = await page.request.get(`${appUrl}/api/session`);
+  expect(sessionAfterAttack.status()).toBe(200);
+  expect((await sessionAfterAttack.json()).authenticated).toBe(true);
 });
 
 test("searches the synthetic text fixture with keyboard input", async ({
