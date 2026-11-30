@@ -171,6 +171,61 @@ test("searches the synthetic text fixture with keyboard input", async ({
   expect(errors).toEqual([]);
 });
 
+test("restores real sist2 query and index-filter results with browser history", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await search.fill("coast");
+  await search.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "coast-notes.txt" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByLabel("Index").selectOption({ label: "synthetic-main" });
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/index_id=\d+/);
+  const indexId = new URL(page.url()).searchParams.get("index_id");
+  expect(indexId).not.toBeNull();
+
+  await search.fill("alpine");
+  await search.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "mountain-notes.txt" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/q=alpine/);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/q=coast/);
+  await expect(page).toHaveURL(/index_id=\d+/);
+  await expect(search).toHaveValue("coast");
+  await expect(
+    page.getByRole("button", { name: "coast-notes.txt" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("mountain-notes.txt", { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Index")).toHaveValue(indexId ?? "");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+
+  await page.goForward();
+  await expect(page).toHaveURL(/q=alpine/);
+  await expect(page).toHaveURL(/index_id=\d+/);
+  await expect(search).toHaveValue("alpine");
+  await expect(
+    page.getByRole("button", { name: "mountain-notes.txt" }),
+  ).toBeVisible();
+  await expect(page.getByText("coast-notes.txt", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await expect(page.getByLabel("Index")).toHaveValue(indexId ?? "");
+});
+
 test("shows a generated image in the gallery", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Local sign-in secret").fill(readSecret());

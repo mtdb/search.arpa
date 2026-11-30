@@ -255,6 +255,21 @@ does not replace the current result. The second test checked Back/Forward
 restores the query and selected index filter. These are frontend state tests
 with synthetic API responses, not real sist2-backed browser tests.
 
+**Real sist2 browser history — 2026-11-30:** a fresh fixture with two synthetic
+text files ran the pinned sist2 4.1.2 digest
+`sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99`
+on loopback port 14121. The app used separate config/state/data/HOME
+directories on port 14122 with no filesystem mappings; preflight verified the
+real `coast` and `alpine` searches and Trash disabled. Chromium searched both
+terms, applied the real `synthetic-main` index filter, then verified Back and
+Forward restored the query input, `index_id` URL state, selected index control,
+and matching real result rows. The two corpus files remained byte-for-byte
+unchanged and no Trash directory was created. The fixture, app roots and
+container were removed after the run. Command:
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:14122 SEARCH_ARPA_TEST_SECRET_FILE=/tmp/search-arpa-a07-history-app-20261130/state/search.arpa/bootstrap-secret pnpm --dir frontend exec playwright test tests/e2e/search.spec.ts --grep 'restores real sist2 query'`
+— **1 passed**. Delayed-response cancellation remains covered only by the
+synthetic browser transport.
+
 The mock-only Chromium selection test also verifies that changing from All to
 Documents clears the selected page and that the new result page has no selected
 checkboxes. The real-app fixture run still covers shift-range selection; these
@@ -450,7 +465,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A04 | Partial | Real app/upstream fixture returned the accented term and embedded-quote phrase and safely returned no results for an unterminated quote. Other punctuation, accents, and syntax edge cases remain. |
 | A05 | Partial | Real app/upstream fixture verified index, MIME, relative path, inclusive byte-size, and Unix-second date filters. The UI exposes those controls and Chromium verifies the request mappings, including UTC-day date bounds and clear-all behavior through mock responses. Synthetic API coverage confirms generic tags map to sist2's `tags` filter; real tag data and other path forms remain unverified. |
 | A06 | Pass for tested fixture | The pinned real app/upstream fixture paged three equal-size records without loss or duplication, and paged name, newest-first mtime, and largest-first size sorts without duplicate or missing records on an unchanged index. Concurrent-index pagination remains unverified. |
-| A07 | Partial | Synthetic Chromium coverage forces a late response after cancellation and verifies no stale overwrite; Back/Forward restores query and index-filter URL state. Real sist2-backed browser navigation remains unverified. |
+| A07 | Partial | A pinned-fixture Chromium run verified Back/Forward restores the query, selected index filter, and matching results against real sist2 searches. Synthetic Chromium coverage forces a late response after cancellation and verifies no stale overwrite; that race remains unverified with the real upstream. |
 | A08 | Partial | R verified file metadata, exact text preview, original bytes, attachment disposition, normal and suffix ranges through the real app and pinned fixture; unsatisfiable/multi-range requests return 416. The app forwards bounded chunks and rejects an oversized declared length before sending a response. Other content types remain unverified. |
 | A09 | Partial | Pinned-fixture Chromium runs verified a hostile synthetic filename, FTS snippet, and exact script string in text preview remain inert, and verified real `text/html` plus sist2 4.1.2 `image/svg` files return 415 for inline preview while preserving exact bytes as attachment downloads. No injected elements, window markers, page errors, or filesystem changes were observed. Mock-only Chromium additionally covers hostile paths and tags. Other payload/format combinations remain unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. The adapter has a synthetic unit test for the public-source `model`/`embedding`/`sort: embedding` body mapping, while the API returns 503 before the upstream transport for every visual request. There is no compatible checkpoint, tokenizer asset, indexed vector data, parity test, or semantic top-k test. Visual search stays disabled. |
