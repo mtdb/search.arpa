@@ -111,7 +111,7 @@ That temporary script and the fixture were removed after the run. This is a
 small warm smoke benchmark, not evidence for the implementation-spec targets;
 the test method and limitations are recorded in [benchmarks.md](benchmarks.md).
 
-`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **43
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run pytest -q` passed with **47
 passed, 11 skipped**. The skips are opt-in integrations that were not enabled in
 that general run; the real HTTP and Trash checks listed above were run
 separately. `SEARCH_ARPA_APP_URL=http://127.0.0.1:19873 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts tests/e2e/rendering-safety-mock.spec.ts` passed **2 tests** using mocked API responses and Chromium.
@@ -184,6 +184,11 @@ checkout because the detector did not resolve the temporary snapshot range.
   `UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --fast` — passed
   all 8 checks on 2026-11-30. The script skipped Playwright because its
   environment variables were not set.
+- **A17 — invalid/replayed Trash intents:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run pytest tests/test_api.py::test_invalid_trash_intents_never_move_synthetic_files tests/test_api.py::test_two_stage_trash_moves_only_the_selected_synthetic_file -q`
+  — **5 passed**. Four parameterized negative paths used a marked temporary
+  corpus and synthetic upstream responses; one path also exercised a real GIO
+  move and verified idempotent replay did not add another Trash item.
 - **Latest verification after the API route split:**
   `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run ruff format src/search_arpa`
   reported 16 files unchanged; `ruff check src/search_arpa`, `mypy`, and
@@ -297,7 +302,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
 | A16 | Partial | Synthetic API/filesystem tests confirmed missing and read-only targets are ineligible, while a file disappearing after review receives a per-item refused outcome. A synthetic outside-root sentinel and private Trash remained untouched; no inaccessible real mount was tested. |
-| A17 | Partial | Unit/API tests cover session scoping, expiry, invalid references, idempotent replay, and duplicate-key rejection. No exhaustive forged-token/expired-session real mutation suite. |
+| A17 | Pass for tested API and GIO fixture paths | Synthetic API tests tamper with a signed file reference and reject it with 404, reject an unknown intent ID with 404, reject an expired intent with 410, and reject a valid intent from another authenticated session with 404; each leaves the marked target unchanged and creates no Trash entry. The real private-GIO API integration test replays a completed request with its original key, rejects a different key with 409, and verifies the private Trash still contains exactly one item. These checks do not cover a full browser attack suite. |
 | A18 | Partial | Synthetic resolver tests reject traversal, symlink ancestors/files, and hard links. An API test replaced a selected fixture file with a symlink to an outside synthetic sentinel; commit refused it and preserved the sentinel. Other batch cases remain. |
 | A19 | Partial | A real pinned fixture search returned a synthetic ZIP member with path `synthetic-archive.zip#`; its `/f/{sid}` route served the backing ZIP. The adapter now marks the hit as a member, and the opt-in app test verifies preview, download, and Trash preparation are refused while archive bytes remain unchanged. Nested archives, other formats, and rewritten URLs remain unverified. |
 | A20 | Partial | A synthetic API/filesystem test atomically replaced a reviewed file before commit; the operation was refused and the replacement remained intact. Concurrent replacement at the GIO call boundary remains unverified and is a documented race. |

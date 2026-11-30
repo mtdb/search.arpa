@@ -230,16 +230,22 @@ calls `ViT-B/32` the only variant with a published ONNX text encoder and that
 its script registers that model's vectors for sist2 search. This is exploratory
 source evidence, not a provisioned asset or a tested contract. The script
 opens and writes sist2 index data through `Sist2Index`; it was not run because
-this implementation must not access the sist2 database directly. The linked
-OpenAI CLIP model card says deployment is out of scope and recommends against
-constrained image search without thorough in-domain evaluation. No compatible
-model assets were downloaded: the disposable fixture reports no model, the
-official model card's usage caveat remains unevaluated for this application,
-and the exact quantized ONNX artifact's redistribution/license provenance has
-not been independently established. These blockers keep A10 and Visual mode
-disabled. Sources reviewed 2026-11-30: [official sist2 CLIP script README](https://github.com/sist2app/sist2-script-clip/blob/main/README.md),
+this implementation must not access the sist2 database directly. The OpenAI
+CLIP repository displays an MIT license, but its README and model card do not
+explicitly state the license for the separately hosted checkpoint weights; the
+official `sist2-models` repository has no visible license file. The exact
+quantized ONNX artifact's redistribution terms therefore remain unestablished.
+Separately, the OpenAI model card says deployed use is out of scope and advises
+against image search without thorough in-domain evaluation using a specific,
+fixed class taxonomy. That does not describe this app's open-ended natural
+language search, and no such evaluation has been done. These license and
+evaluation gaps mean no model was downloaded and keep A10 and Visual mode
+disabled. Sources reviewed 2026-11-30: [official sist2 CLIP script
+README](https://github.com/sist2app/sist2-script-clip/blob/main/README.md),
 [script implementation](https://github.com/sist2app/sist2-script-clip/blob/main/run.py),
-and [OpenAI CLIP model card](https://github.com/openai/CLIP/blob/main/model-card.md).
+[official sist2 model repository](https://github.com/sist2app/sist2-models),
+[OpenAI CLIP repository](https://github.com/openai/CLIP), and [OpenAI CLIP model
+card](https://github.com/openai/CLIP/blob/main/model-card.md).
 
 The image gallery currently supports lexical image filtering, thumbnails, and
 safe previews. A disabled Visual control explains that no compatible local

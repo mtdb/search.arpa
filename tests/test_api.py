@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import asdict
@@ -581,6 +582,7 @@ async def verify_idempotent_replay(
     csrf: str,
     review: dict[str, Any],
     idempotency_key: str,
+    xdg_data_home: Path,
 ) -> None:
     headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
     retried = await client.post(
@@ -599,6 +601,110 @@ async def verify_idempotent_replay(
         headers=headers,
     )
     assert duplicate.status_code == 409
+    assert_private_trash_contents(
+        xdg_data_home,
+        Path(review["items"][0]["local_path"]),
+    )
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_status"),
+    [
+        ("forged", 404),
+        ("forged-ref", 404),
+        ("expired", 410),
+        ("cross-session", 404),
+    ],
+)
+def test_invalid_trash_intents_never_move_synthetic_files(
+    local_filesystem_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    expected_status: int,
+) -> None:
+    tmp_path = local_filesystem_tmp_path
+    (tmp_path / ".search-arpa-synthetic-fixture").write_text(
+        "synthetic API rejection fixture\n", encoding="utf-8"
+    )
+    root = tmp_path / "mapped-root"
+    note_directory = root / "notes"
+    note_directory.mkdir(parents=True, mode=0o700)
+    target = note_directory / "local-note.txt"
+    expected_content = b"Synthetic local note and text.\n"
+    target.write_bytes(expected_content)
+    home = tmp_path / "home"
+    xdg_data_home = tmp_path / "xdg-data"
+    home.mkdir(mode=0o700)
+    xdg_data_home.mkdir(mode=0o700)
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+
+    transport, _ = synthetic_transport()
+    journal_path = tmp_path / "state" / "operations.sqlite3"
+    app = create_app(
+        trash_app_config(root),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+        journal_path=journal_path,
+        trash_environment={"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)},
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf, review = await prepare_synthetic_target(client, target)
+        if failure == "forged-ref":
+            reference = review["items"][0]["ref"]
+            replacement = "A" if reference[10] != "A" else "B"
+            forged_reference = f"{reference[:10]}{replacement}{reference[11:]}"
+            response = await client.post(
+                "/api/trash/prepare",
+                json={"refs": [forged_reference]},
+                headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+            )
+            assert response.status_code == expected_status
+            assert target.read_bytes() == expected_content
+            assert not (xdg_data_home / "Trash").exists()
+            return
+
+        intent_id = review["intent_id"]
+        actor = client
+        actor_csrf = csrf
+        if failure == "forged":
+            intent_id = "0" * 32
+        elif failure == "cross-session":
+            actor = httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=APP_ORIGIN
+            )
+            actor_csrf = await login(actor)
+
+        headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": actor_csrf}
+        payload = {
+            "intent_id": intent_id,
+            "idempotency_key": str(uuid.uuid4()),
+        }
+        try:
+            if failure == "expired":
+                current_time = time.time()
+                with monkeypatch.context() as clock:
+                    clock.setattr(
+                        "search_arpa.journal.time.time",
+                        lambda: current_time + 121,
+                    )
+                    response = await actor.post(
+                        "/api/trash/commit", json=payload, headers=headers
+                    )
+            else:
+                response = await actor.post(
+                    "/api/trash/commit", json=payload, headers=headers
+                )
+        finally:
+            if actor is not client:
+                await actor.aclose()
+
+        assert response.status_code == expected_status
+        assert target.read_bytes() == expected_content
+        assert not (xdg_data_home / "Trash").exists()
+        assert app.state.context.operation_tasks == {}
+
+    run_api(app, scenario)
 
 
 async def verify_suppression_and_restore(
@@ -660,7 +766,9 @@ def test_two_stage_trash_moves_only_the_selected_synthetic_file(
         idempotency_key, trashed_file = await commit_synthetic_review(
             client, csrf, review, target, xdg_data_home
         )
-        await verify_idempotent_replay(client, csrf, review, idempotency_key)
+        await verify_idempotent_replay(
+            client, csrf, review, idempotency_key, xdg_data_home
+        )
         await verify_suppression_and_restore(client, csrf, trashed_file, target)
 
     run_api(app, scenario)
