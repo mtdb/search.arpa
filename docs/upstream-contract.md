@@ -191,6 +191,14 @@ other malformed query cases remain unverified. The SQLite backend reports
 `esVersion: "0.0.0"` and
 `esVersionSupported: false`; this is expected for this backend.
 
+The pinned original SQLite query builder sets `model` to the selected model
+ID, includes the 512-value `embedding`, and switches to `sort: "embedding"`
+with `sortAsc: false` when a text embedding is present. This is a public source
+observation from
+[`Sist2SqliteQuery.js`](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e82a6825a8dd353271/sist2-vue/src/Sist2SqliteQuery.js),
+not a tested vector request: the isolated fixture had no model or indexed
+vectors. Search.arpa does not yet send this request or enable Visual mode.
+
 No compatible CLIP model was present (`models: []`), so vector parity,
 tokenizer, dimensions, normalization, multilingual quality, and semantic search
 remain unverified and must stay disabled. SQLite's embeddings search is
