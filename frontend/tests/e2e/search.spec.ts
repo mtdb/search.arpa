@@ -235,6 +235,66 @@ test("renders hostile real sist2 names, snippets, and previews as inert text", a
   expect(errors).toEqual([]);
 });
 
+test("refuses real HTML and SVG inline previews while allowing attachment downloads", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+
+  const cases = [
+    {
+      token: "a09htmlunique731",
+      name: "a09htmlunique731.html",
+      payload:
+        "<!doctype html><script>window.__searchArpaHtml=1</script><p>synthetic html fixture</p>",
+    },
+    {
+      token: "a09svgunique731",
+      name: "a09svgunique731.svg",
+      payload:
+        '<svg xmlns="http://www.w3.org/2000/svg" onload="window.__searchArpaSvg=1"><text>synthetic svg fixture</text></svg>',
+    },
+  ];
+
+  for (const fixture of cases) {
+    await search.fill(fixture.token);
+    await search.press("Enter");
+    const row = page.locator(".result-row").filter({ hasText: fixture.name });
+    await expect(row.locator(".result-title")).toHaveText(fixture.name);
+    await row.locator(".result-title").click();
+    await expect(page.getByRole("alert")).toContainText(
+      "use download for this file type",
+    );
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(
+      await page.evaluate(() => ({
+        html: Reflect.get(window, "__searchArpaHtml") ?? null,
+        svg: Reflect.get(window, "__searchArpaSvg") ?? null,
+      })),
+    ).toEqual({ html: null, svg: null });
+    expect(await page.locator("script:not([src]), svg[onload]").count()).toBe(
+      0,
+    );
+
+    const downloadEvent = page.waitForEvent("download");
+    await row.getByRole("link", { name: "Download" }).click();
+    const download = await downloadEvent;
+    expect(download.suggestedFilename()).toBe(fixture.name);
+    const path = await download.path();
+    expect(path).not.toBeNull();
+    expect(fs.readFileSync(path ?? "", "utf8")).toBe(fixture.payload);
+  }
+
+  expect(errors).toEqual([]);
+});
+
 test("offers read-only reconciliation while Trash stays disabled", async ({
   page,
 }) => {

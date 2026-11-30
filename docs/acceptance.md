@@ -117,7 +117,31 @@ unchanged; no Trash directory was created. The container and separate app and
 fixture roots were removed. Command:
 `SEARCH_ARPA_APP_URL=http://127.0.0.1:19183 SEARCH_ARPA_TEST_SECRET_FILE="$APP_ROOT/state/search.arpa/bootstrap-secret" pnpm --dir frontend exec playwright test tests/e2e/search.spec.ts --grep 'hostile real sist2'`
 — **1 passed**. This is real adapter/backend/browser coverage for text results
-and preview; HTML/SVG refusal remains covered by synthetic API tests.
+and preview.
+
+**Real HTML/SVG preview refusal — 2026-11-30:** a separate fixture used only
+`a09htmlunique731.html` and `a09svgunique731.svg`, with synthetic script and
+SVG event-handler payloads. It ran the pinned sist2 4.1.2 digest
+`sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99`
+on loopback port 14111, with one marked fixture mount and fixture-local
+HOME/XDG directories. The app used separate marked config/state/data/HOME
+directories on port 14112, no filesystem mappings, and reported Trash disabled.
+Preflight found one result per query; observed MIME values were `text/html` and
+sist2's `image/svg`. Both preview routes returned HTTP 415 with
+`use download for this file type`; both download routes returned the exact
+original synthetic bytes with attachment disposition. Chromium verified the
+refusal toast independently for each result, no preview dialog, no injected
+script or SVG event handler, no window markers or page errors, and exact
+downloaded bytes and filenames. The rendered result and refusal toast were
+visually inspected from a temporary screenshot containing only synthetic data.
+The generated source files remained unchanged and no Trash directory was
+created. The first web-server start with a read-only fixture mount exited
+because SQLite needs journal write access; the restarted container could write
+only inside the isolated fixture mount. The container and marked app/fixture
+roots were removed after checks. Command:
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:14112 SEARCH_ARPA_TEST_SECRET_FILE=/tmp/search-arpa-a09-html-svg-app-20261130/state/search.arpa/bootstrap-secret pnpm --dir frontend exec playwright test tests/e2e/search.spec.ts --grep 'refuses real HTML and SVG'`
+— **1 passed**. This verifies refusal and attachment behavior for these two
+real fixture formats; other formats remain unverified.
 
 **Offline inference runtime smoke:** Chromium loaded the production inference
 module through Vite, generated a constant-output ONNX graph and a synthetic BPE
@@ -428,7 +452,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A06 | Pass for tested fixture | The pinned real app/upstream fixture paged three equal-size records without loss or duplication, and paged name, newest-first mtime, and largest-first size sorts without duplicate or missing records on an unchanged index. Concurrent-index pagination remains unverified. |
 | A07 | Partial | Synthetic Chromium coverage forces a late response after cancellation and verifies no stale overwrite; Back/Forward restores query and index-filter URL state. Real sist2-backed browser navigation remains unverified. |
 | A08 | Partial | R verified file metadata, exact text preview, original bytes, attachment disposition, normal and suffix ranges through the real app and pinned fixture; unsatisfiable/multi-range requests return 416. The app forwards bounded chunks and rejects an oversized declared length before sending a response. Other content types remain unverified. |
-| A09 | Partial | A fresh pinned-fixture Chromium run verified a hostile synthetic filename, FTS snippet, and exact script string in text preview remain inert: no injected elements, window marker, page errors, or filesystem changes. Mock-only Chromium additionally covers hostile paths and tags. Synthetic API tests reject `text/html` and `image/svg+xml` previews without requesting original bytes. Other payload/format combinations remain unverified. |
+| A09 | Partial | Pinned-fixture Chromium runs verified a hostile synthetic filename, FTS snippet, and exact script string in text preview remain inert, and verified real `text/html` plus sist2 4.1.2 `image/svg` files return 415 for inline preview while preserving exact bytes as attachment downloads. No injected elements, window markers, page errors, or filesystem changes were observed. Mock-only Chromium additionally covers hostile paths and tags. Other payload/format combinations remain unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. The adapter has a synthetic unit test for the public-source `model`/`embedding`/`sort: embedding` body mapping, while the API returns 503 before the upstream transport for every visual request. There is no compatible checkpoint, tokenizer asset, indexed vector data, parity test, or semantic top-k test. Visual search stays disabled. |
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic API tests cover discovery of registered models, URL redaction, duplicate/invalid metadata rejection, and fail-closed Visual capability. Mock-only Chromium verifies registered model status is rendered while Visual remains unavailable. Eight synthetic unit cases reject missing token IDs and any model output that is not finite and 512-dimensional, check the canonical OpenAI CLIP byte-map edge case for `í`, parse a synthetic Hugging Face BPE tokenizer structure, and exercise a mocked inference session; full BPE/tokenizer parity is unverified. No real checkpoint or asset parity test is available. |
 | A12 | Partial | Mock-only Chromium verifies the Privacy view offers only present `pii.*` tags, sends a selected PII tag as the search filter, and displays unknown detection coverage when none are available. Generic tag mapping has synthetic API coverage. No real PII plugin or tagged sist2 fixture has been tested. |
