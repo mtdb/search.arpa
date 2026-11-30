@@ -7,6 +7,8 @@ import hashlib
 import hmac
 import json
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -117,6 +119,24 @@ class Sist2Provider:
         limit: int,
         request_headers: dict[str, str] | None = None,
     ) -> tuple[bytes, httpx.Headers, int]:
+        async with self.stream(
+            route, limit=limit, request_headers=request_headers
+        ) as response:
+            output = bytearray()
+            async for chunk in response.aiter_bytes():
+                output.extend(chunk)
+                if len(output) > limit:
+                    raise UpstreamError("the file exceeds the configured preview limit")
+            return bytes(output), response.headers, response.status_code
+
+    @asynccontextmanager
+    async def stream(
+        self,
+        route: str,
+        *,
+        limit: int,
+        request_headers: dict[str, str] | None = None,
+    ) -> AsyncIterator[httpx.Response]:
         try:
             async with self.client.stream(
                 "GET", route, headers=request_headers
@@ -128,16 +148,20 @@ class Sist2Provider:
                 if response.status_code == 404:
                     raise UpstreamError("the indexed file is no longer available")
                 response.raise_for_status()
-                if int(response.headers.get("Content-Length", "0")) > limit:
+                raw_length = response.headers.get("Content-Length")
+                try:
+                    content_length = int(raw_length) if raw_length is not None else None
+                except ValueError as error:
+                    raise UpstreamError(
+                        "sist2 returned an invalid file length"
+                    ) from error
+                if content_length is not None and content_length < 0:
+                    raise UpstreamError("sist2 returned an invalid file length")
+                if content_length is not None and content_length > limit:
                     raise UpstreamError("the file exceeds the configured preview limit")
-                output = bytearray()
-                async for chunk in response.aiter_bytes():
-                    output.extend(chunk)
-                    if len(output) > limit:
-                        raise UpstreamError(
-                            "the file exceeds the configured preview limit"
-                        )
-                return bytes(output), response.headers, response.status_code
+                yield response
+        except UpstreamError:
+            raise
         except httpx.TimeoutException as error:
             raise UpstreamError(
                 "sist2 did not respond before the request timed out"

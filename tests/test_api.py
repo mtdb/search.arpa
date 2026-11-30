@@ -375,7 +375,9 @@ def test_reconcile_requires_verified_document_absence_and_trash_stays_disabled(
     run_api(app, scenario)
 
 
-def test_search_normalizes_highlights_and_safe_preview() -> None:
+def test_search_normalizes_highlights_and_safe_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport, requests = synthetic_transport()
     app = create_app(
         app_config(),
@@ -433,6 +435,9 @@ def test_search_normalizes_highlights_and_safe_preview() -> None:
         )
         assert unsatisfiable.status_code == 416
         assert unsatisfiable.headers["content-range"] == "bytes */31"
+        monkeypatch.setattr("search_arpa.api.search.MAX_DOWNLOAD_BYTES", 16)
+        oversized = await client.get(f"/api/files/{reference}/download")
+        assert oversized.status_code == 502
         invalid_ref = await client.get("/api/files/not-a-reference/preview")
         assert invalid_ref.status_code == 404
 

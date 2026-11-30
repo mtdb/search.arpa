@@ -7,10 +7,14 @@ import hashlib
 import hmac
 import json
 import re
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from typing import Any, cast
 from urllib.parse import quote
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 
 from search_arpa.api.context import ApiContext
 from search_arpa.providers.sist2 import (
@@ -184,15 +188,14 @@ class SearchRoutes:
             if requested_range is not None
             else None
         )
-        (
-            body,
-            upstream_response_headers,
-            upstream_status,
-        ) = await self.context.provider.bytes(
+        stream_context = self.context.provider.stream(
             f"f/{quote(sid, safe='.')}",
             limit=MAX_DOWNLOAD_BYTES,
-            request_headers=upstream_headers,
+            request_headers={"Accept-Encoding": "identity", **(upstream_headers or {})},
         )
+        upstream_response = await stream_context.__aenter__()
+        upstream_response_headers = upstream_response.headers
+        upstream_status = upstream_response.status_code
         filename = _filename(name, extension)
         response_headers = {
             "Content-Disposition": (
@@ -201,6 +204,7 @@ class SearchRoutes:
             "Accept-Ranges": "bytes",
         }
         status_code = 200
+        expected_length = size
         if requested_range is not None:
             start, end = requested_range
             expected_content_range = f"bytes {start}-{end}/{size}"
@@ -208,13 +212,25 @@ class SearchRoutes:
                 upstream_status != 206
                 or upstream_response_headers.get("Content-Range")
                 != expected_content_range
-                or len(body) != end - start + 1
             ):
+                await stream_context.__aexit__(None, None, None)
                 raise UpstreamError("sist2 returned an incompatible byte range")
             response_headers["Content-Range"] = expected_content_range
             status_code = 206
-        return Response(
-            body,
+            expected_length = end - start + 1
+        elif upstream_status != 200:
+            await stream_context.__aexit__(None, None, None)
+            raise UpstreamError("sist2 returned an incompatible download response")
+        content_length = upstream_response_headers.get("Content-Length")
+        if content_length is not None:
+            if expected_length is not None and int(content_length) != expected_length:
+                await stream_context.__aexit__(None, None, None)
+                raise UpstreamError("sist2 returned an incompatible file length")
+            response_headers["Content-Length"] = content_length
+        return StreamingResponse(
+            _stream_download(
+                upstream_response, stream_context, expected_length=expected_length
+            ),
             media_type=mime or "application/octet-stream",
             headers=response_headers,
             status_code=status_code,
@@ -254,6 +270,29 @@ def _range_not_satisfiable(size: int | None) -> HTTPException:
         detail="requested byte range is not satisfiable",
         headers={"Content-Range": f"bytes */{total}"},
     )
+
+
+async def _stream_download(
+    upstream_response: httpx.Response,
+    stream_context: AbstractAsyncContextManager[httpx.Response],
+    *,
+    expected_length: int | None,
+) -> AsyncIterator[bytes]:
+    transferred = 0
+    try:
+        async for chunk in upstream_response.aiter_bytes():
+            transferred += len(chunk)
+            if transferred > MAX_DOWNLOAD_BYTES:
+                raise UpstreamError("the file exceeds the configured download limit")
+            yield chunk
+        if expected_length is not None and transferred != expected_length:
+            raise UpstreamError("sist2 returned an incomplete file")
+    except httpx.TimeoutException as error:
+        raise UpstreamError("sist2 did not finish serving this file") from error
+    except httpx.HTTPError as error:
+        raise UpstreamError("sist2 could not finish serving this file") from error
+    finally:
+        await stream_context.__aexit__(None, None, None)
 
 
 def cursor_fingerprint(body: dict[str, Any]) -> str:

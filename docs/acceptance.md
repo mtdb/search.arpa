@@ -49,8 +49,14 @@ one generated synthetic text file and used isolated HOME/XDG directories and
 the same fixture checks. The direct `/f/{sid}` request with
 `Range: bytes=0-8` returned HTTP 206, `Content-Range: bytes 0-8/61`, and the
 expected nine bytes. The targeted real-app contract test passed **1 test**, verifying
-forwarded normal and suffix ranges plus a local HTTP 416 for an unsatisfiable
-or multi-range request. The fixture was removed after the check.
+streamed full-download responses, forwarded normal and suffix ranges, and a
+local HTTP 416 for an unsatisfiable or multi-range request. A synthetic API test
+also lowered the configured download cap and confirmed an oversized upstream
+`Content-Length` is rejected with HTTP 502 before the body is sent. Download
+responses now forward upstream chunks through a bounded stream rather than
+buffering the whole file in application memory; if an upstream omits its length
+and exceeds the cap mid-transfer, the response is terminated after streaming
+has begun. The fixture was removed after the check.
 
 `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **28
 passed, 7 skipped**. The skips are opt-in integrations that were not enabled in
