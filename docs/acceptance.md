@@ -102,6 +102,23 @@ Command:
 — **1 passed**. This verifies the reset behavior against the real adapter and
 backend; the capability override was test-only and no file action was run.
 
+**Real-app hostile-content rendering — 2026-11-30:** a separate fresh fixture
+used the same pinned sist2 4.1.2 digest, isolated HOME/XDG/index directories,
+and one generated text file whose name contained an `<img onerror>` string and
+whose body contained a unique search token plus a `<script>` string. The app
+used separate config/state/data/HOME directories, no writable mapping, and the
+normal Trash-disabled entrypoint. Preflight confirmed the pinned image, sole
+synthetic corpus mount, loopback-only port, `/i` compatibility, and one real
+search result. Chromium verified that the hostile filename and normalized FTS
+snippet were text, opened the real text preview and verified the exact script
+string remained inert, observed no injected image/SVG/inline-script elements,
+no test window marker, and no page errors. The corpus file was byte-for-byte
+unchanged; no Trash directory was created. The container and separate app and
+fixture roots were removed. Command:
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:19183 SEARCH_ARPA_TEST_SECRET_FILE="$APP_ROOT/state/search.arpa/bootstrap-secret" pnpm --dir frontend exec playwright test tests/e2e/search.spec.ts --grep 'hostile real sist2'`
+— **1 passed**. This is real adapter/backend/browser coverage for text results
+and preview; HTML/SVG refusal remains covered by synthetic API tests.
+
 **Offline inference runtime smoke:** Chromium loaded the production inference
 module through Vite, generated a constant-output ONNX graph and a synthetic BPE
 tokenizer in the test process, then executed the graph with the actual
@@ -411,7 +428,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A06 | Pass for tested fixture | The pinned real app/upstream fixture paged three equal-size records without loss or duplication, and paged name, newest-first mtime, and largest-first size sorts without duplicate or missing records on an unchanged index. Concurrent-index pagination remains unverified. |
 | A07 | Partial | Synthetic Chromium coverage forces a late response after cancellation and verifies no stale overwrite; Back/Forward restores query and index-filter URL state. Real sist2-backed browser navigation remains unverified. |
 | A08 | Partial | R verified file metadata, exact text preview, original bytes, attachment disposition, normal and suffix ranges through the real app and pinned fixture; unsatisfiable/multi-range requests return 416. The app forwards bounded chunks and rejects an oversized declared length before sending a response. Other content types remain unverified. |
-| A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Synthetic API tests reject `text/html` and `image/svg+xml` previews without requesting original bytes. Real sist2-backed browser rendering remains unverified. |
+| A09 | Partial | A fresh pinned-fixture Chromium run verified a hostile synthetic filename, FTS snippet, and exact script string in text preview remain inert: no injected elements, window marker, page errors, or filesystem changes. Mock-only Chromium additionally covers hostile paths and tags. Synthetic API tests reject `text/html` and `image/svg+xml` previews without requesting original bytes. Other payload/format combinations remain unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. The adapter has a synthetic unit test for the public-source `model`/`embedding`/`sort: embedding` body mapping, while the API returns 503 before the upstream transport for every visual request. There is no compatible checkpoint, tokenizer asset, indexed vector data, parity test, or semantic top-k test. Visual search stays disabled. |
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic API tests cover discovery of registered models, URL redaction, duplicate/invalid metadata rejection, and fail-closed Visual capability. Mock-only Chromium verifies registered model status is rendered while Visual remains unavailable. Eight synthetic unit cases reject missing token IDs and any model output that is not finite and 512-dimensional, check the canonical OpenAI CLIP byte-map edge case for `í`, parse a synthetic Hugging Face BPE tokenizer structure, and exercise a mocked inference session; full BPE/tokenizer parity is unverified. No real checkpoint or asset parity test is available. |
 | A12 | Partial | Mock-only Chromium verifies the Privacy view offers only present `pii.*` tags, sends a selected PII tag as the search filter, and displays unknown detection coverage when none are available. Generic tag mapping has synthetic API coverage. No real PII plugin or tagged sist2 fixture has been tested. |

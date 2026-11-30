@@ -194,6 +194,47 @@ test("shows a generated image in the gallery", async ({ page }) => {
   );
 });
 
+test("renders hostile real sist2 names, snippets, and previews as inert text", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await search.fill("a09syntheticunique731");
+  await search.press("Enter");
+
+  const result = page.locator(".result-title");
+  await expect(result).toContainText(
+    '<img src=x onerror="window.__searchArpaXss=1">.txt',
+  );
+  await expect(page.locator(".snippet")).toContainText(
+    "window.__searchArpaXss 2 /script",
+  );
+  expect(
+    await page.evaluate(() => Reflect.get(window, "__searchArpaXss") ?? null),
+  ).toBeNull();
+  expect(
+    await page.locator('img[src="x"], svg[onload], script:not([src])').count(),
+  ).toBe(0);
+
+  await result.click();
+  const preview = page.getByRole("dialog");
+  await expect(preview.locator("pre")).toContainText(
+    "<script>window.__searchArpaXss=2</script>",
+  );
+  expect(
+    await page.evaluate(() => Reflect.get(window, "__searchArpaXss") ?? null),
+  ).toBeNull();
+  expect(
+    await page.locator('img[src="x"], svg[onload], script:not([src])').count(),
+  ).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test("offers read-only reconciliation while Trash stays disabled", async ({
   page,
 }) => {
