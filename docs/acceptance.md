@@ -67,6 +67,20 @@ mount/HOME/XDG isolation. Command:
 — **1 passed**, the same existing deprecation warning. That fixture was also
 removed after the run.
 
+**Real punctuation and accent queries — 2026-11-30:** a separate fixture with
+one synthetic `query-notes.txt` file ran the pinned sist2 4.1.2 digest
+`sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99`
+on loopback port 14131. Docker inspection and `/i` verified the exact image,
+sole marked corpus mount, loopback-only port, isolated HOME/XDG directories,
+SQLite backend, and one `synthetic-main` index before the test. The real app
+adapter returned the expected result for `café`, `résumé`, an embedded quoted
+phrase, a comma-terminated token, and a hyphenated token; an unterminated quote
+returned HTTP 200 with no hits. The generated source remained unchanged; the
+fixture was removed after testing. Command:
+`SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14131 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-a04-query-20261130 SEARCH_ARPA_SIST2_FIXTURE_ROOT=/tmp/search-arpa-a04-query-20261130 UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run --offline pytest tests/integration/test_sist2_contract.py::test_real_app_search_handles_punctuation_and_accents -q`
+— **1 passed**, one existing Starlette/httpx deprecation warning. Other query
+syntax combinations remain unverified.
+
 **Filter panel browser flow:** Chromium tests against the repository's own Vite
 server supplied every API response through synthetic Playwright routes. They
 changed index, MIME, tag, relative path, size, and date filters, checked the
@@ -462,7 +476,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A01 | Partial | R verified real `/i` and search; W verified the installed wheel's homepage and assets. Empty-state/capability behavior was not exhaustively browser-tested. |
 | A02 | Partial | R found synthetic content and filename terms; real app browser search previously passed. Snippet matching is verified only for the fixture phrase. |
 | A03 | Pass for tested fixture | The pinned sist2 `4.1.2` SQLite fixture scanned a generated PNG with `--ocr-images --ocr-lang eng`; real `/fts/search` found its synthetic OCR word `orange` with `searchInPath: false` (covered by both recorded real contract runs). PDF OCR remains unverified. |
-| A04 | Partial | Real app/upstream fixture returned the accented term and embedded-quote phrase and safely returned no results for an unterminated quote. Other punctuation, accents, and syntax edge cases remain. |
+| A04 | Partial | Pinned-fixture tests verified `café`, `résumé`, embedded quotes, comma and hyphen punctuation, and an unterminated quote returning no hits through the real app adapter. Other query syntax combinations remain unverified. |
 | A05 | Partial | Real app/upstream fixture verified index, MIME, relative path, inclusive byte-size, and Unix-second date filters. The UI exposes those controls and Chromium verifies the request mappings, including UTC-day date bounds and clear-all behavior through mock responses. Synthetic API coverage confirms generic tags map to sist2's `tags` filter; real tag data and other path forms remain unverified. |
 | A06 | Pass for tested fixture | The pinned real app/upstream fixture paged three equal-size records without loss or duplication, and paged name, newest-first mtime, and largest-first size sorts without duplicate or missing records on an unchanged index. Concurrent-index pagination remains unverified. |
 | A07 | Partial | A pinned-fixture Chromium run verified Back/Forward restores the query, selected index filter, and matching results against real sist2 searches. Synthetic Chromium coverage forces a late response after cancellation and verifies no stale overwrite; that race remains unverified with the real upstream. |

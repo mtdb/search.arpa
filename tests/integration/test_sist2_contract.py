@@ -499,6 +499,59 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
                 ]
 
 
+def test_real_app_search_handles_punctuation_and_accents(
+    fixture_index_id: int,
+) -> None:
+    _verify_container()
+    app_origin = "http://127.0.0.1:14093"
+    fixture_url = _fixture_url()
+    secret = b"synthetic-query-contract-secret-only"
+    app = create_app(
+        AppConfig(
+            server=ServerConfig(port=14093, allowed_origins=[app_origin]),
+            sist2=Sist2Config(
+                base_url=fixture_url,
+                allowed_origins=[fixture_url],
+                backend="sqlite",
+            ),
+        ),
+        bootstrap_secret=secret,
+    )
+
+    with TestClient(app, base_url=app_origin) as client:
+        login = client.post(
+            "/api/login",
+            json={"secret": secret.decode()},
+            headers={"Origin": app_origin},
+        )
+        assert login.status_code == 200
+        csrf = client.get("/api/session").json()["csrf_token"]
+        headers = {"Origin": app_origin, "X-CSRF-Token": csrf}
+
+        cases = (
+            ("café", ["query-notes.txt"]),
+            ("résumé", ["query-notes.txt"]),
+            ('quoted "phrase"', ["query-notes.txt"]),
+            ("quotes,", ["query-notes.txt"]),
+            ("query-special-731", ["query-notes.txt"]),
+            ('unterminated"', []),
+        )
+        for query, expected_names in cases:
+            response = client.post(
+                "/api/search",
+                json={
+                    "query": query,
+                    "page_size": 10,
+                    "filters": {"index_ids": [fixture_index_id]},
+                },
+                headers=headers,
+            )
+            assert response.status_code == 200, query
+            assert [item["name"] for item in response.json()["items"]] == (
+                expected_names
+            ), query
+
+
 def test_real_app_download_forwards_verified_byte_ranges(
     fixture_index_id: int,
 ) -> None:
