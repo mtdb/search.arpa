@@ -342,6 +342,25 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
         assert dated.status_code == 200
         assert [item["name"] for item in dated.json()["items"]] == ["coast-notes.txt"]
 
+        for query, expected_names in (
+            ("café", ["query-notes.txt"]),
+            ('quoted "phrase"', ["query-notes.txt"]),
+            ('unterminated"', []),
+        ):
+            response = client.post(
+                "/api/search",
+                json={
+                    "query": query,
+                    "page_size": 10,
+                    "filters": {"index_ids": [fixture_index_id]},
+                },
+                headers=headers,
+            )
+            assert response.status_code == 200
+            assert [item["name"] for item in response.json()["items"]] == (
+                expected_names
+            )
+
         page_request: dict[str, Any] = {
             "query": "tie-fixture-777",
             "page_size": 1,

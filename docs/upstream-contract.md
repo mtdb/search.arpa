@@ -34,6 +34,7 @@ printf 'SYNTHETIC FIXTURE: hidden beach photo described in words, token coast-fi
 printf 'SYNTHETIC FIXTURE: mountain snow report, token alpine-fixture-582.\n' > "$FIXTURE/corpus/mountain-notes.txt"
 printf 'SYNTHETIC FIXTURE: trash integration token trash-fixture-913.\n' > "$FIXTURE/corpus/trash-target-fixture-913.txt"
 printf 'SYNTHETIC FILTER FIXTURE: nested coast trail, token coast-nested-010.\n' > "$FIXTURE/corpus/nested/coast-folder-fixture-010.txt"
+printf 'SYNTHETIC QUERY FIXTURE: café résumé quotes "quoted phrase", token query-special-731.\n' > "$FIXTURE/corpus/query-notes.txt"
 touch -d @1735689600 "$FIXTURE/corpus/coast-notes.txt"
 touch -d @1767225600 "$FIXTURE/corpus/nested/coast-folder-fixture-010.txt"
 printf 'SYNTHETIC TIE FIXTURE: tie-fixture-777 equal-size result.\n' > "$FIXTURE/corpus/tie-a-fixture-777.txt"
@@ -175,7 +176,10 @@ that mtime. `mimeTypes` and `indexIds` were also exercised. Tags remain
 unverified because no synthetic PII/tag plugin data was produced. The app's
 real-HTTP search-after test paged three equal-size records with no duplicate or
 missing names under an unchanged index. Concurrent index mutation remains
-untested. The SQLite backend reports `esVersion: "0.0.0"` and
+untested. Real app queries also verified an accented `café` phrase and an
+embedded quoted phrase; an unterminated quote safely returned HTTP 200 with no
+results. Generic tag filters and other malformed query cases remain
+unverified. The SQLite backend reports `esVersion: "0.0.0"` and
 `esVersionSupported: false`; this is expected for this backend.
 
 No compatible CLIP model was present (`models: []`), so vector parity,
