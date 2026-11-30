@@ -22,6 +22,7 @@ PINNED_IMAGE = (
 FIXTURE_CONTAINER = os.environ.get(
     "SEARCH_ARPA_SIST2_FIXTURE_CONTAINER", "search-arpa-m0-sist2"
 )
+FIXTURE_PORT = int(os.environ.get("SEARCH_ARPA_TRASH_SIST2_PORT", "14091"))
 FIXTURE_ROOT = Path(
     os.environ.get("SEARCH_ARPA_TRASH_FIXTURE_ROOT", "/tmp/search-arpa-m0-yX0irJ")
 )
@@ -29,6 +30,9 @@ APP_ROOT = Path(os.environ.get("SEARCH_ARPA_TRASH_APP_ROOT", "/tmp/search-arpa-m
 APP_URL = os.environ.get("SEARCH_ARPA_TRASH_APP_URL", "http://127.0.0.1:18768")
 TARGET_RELATIVE = Path("corpus/trash-target-fixture-913.txt")
 TARGET_CONTENT = b"SYNTHETIC FIXTURE: trash integration token trash-fixture-913.\n"
+RECREATED_CONTENT = (
+    b"SYNTHETIC FIXTURE: recreated after Trash token trash-fixture-913.\n"
+)
 
 
 def _app_opener() -> Any:
@@ -90,7 +94,7 @@ def _verify_fixture_container(fixture_root: Path) -> None:
     if mount["Destination"] != "/fixture" or mount["RW"] is not True:
         pytest.fail("the disposable sist2 bind mount failed isolation checks")
     ports = data["NetworkSettings"]["Ports"]["4090/tcp"]
-    if ports != [{"HostIp": "127.0.0.1", "HostPort": "14091"}]:
+    if ports != [{"HostIp": "127.0.0.1", "HostPort": str(FIXTURE_PORT)}]:
         pytest.fail("the disposable sist2 port is not bound only to loopback")
 
 
@@ -153,6 +157,11 @@ def test_real_sist2_result_uses_two_stage_system_trash() -> None:
     _verify_suppression_and_reconciliation(opener, csrf)
     _refresh_synthetic_index()
     _verify_reconciliation_after_refresh(opener, csrf)
+    _recreate_synthetic_target(target)
+    _refresh_synthetic_index(rebuild=True)
+    _verify_recreated_target_is_still_missing_from_index(opener, csrf)
+    _refresh_synthetic_index(rebuild=True)
+    _verify_recreated_target_is_searchable(opener, csrf, target, app_data)
 
 
 def _authenticate_app(opener: Any, secret: str) -> str:
@@ -242,7 +251,7 @@ def _verify_suppression_and_reconciliation(opener: Any, csrf: str) -> None:
     assert before == {"checked": 1, "reconciled": 0, "pending": 1}
 
 
-def _refresh_synthetic_index() -> None:
+def _refresh_synthetic_index(*, rebuild: bool = False) -> None:
     subprocess.run(
         [
             "docker",
@@ -265,17 +274,24 @@ def _refresh_synthetic_index() -> None:
         capture_output=True,
         text=True,
     )
-    subprocess.run(
+    sqlite_index_command = [
+        "docker",
+        "exec",
+        FIXTURE_CONTAINER,
+        "/root/sist2",
+        "sqlite-index",
+    ]
+    if rebuild:
+        sqlite_index_command.append("--rebuild")
+    sqlite_index_command.extend(
         [
-            "docker",
-            "exec",
-            FIXTURE_CONTAINER,
-            "/root/sist2",
-            "sqlite-index",
             "--search-index",
             "/fixture/indexes/search.sist2",
             "/fixture/indexes/main.sist2",
-        ],
+        ]
+    )
+    subprocess.run(
+        sqlite_index_command,
         check=True,
         capture_output=True,
         text=True,
@@ -287,7 +303,7 @@ def _refresh_synthetic_index() -> None:
 def _wait_for_fixture_restart() -> None:
     for attempt in range(30):
         try:
-            with urlopen("http://127.0.0.1:14091/i", timeout=2) as response:
+            with urlopen(f"http://127.0.0.1:{FIXTURE_PORT}/i", timeout=2) as response:
                 info = json.loads(response.read())
             assert info["version"] == "4.1.2"
             return
@@ -301,3 +317,37 @@ def _wait_for_fixture_restart() -> None:
 def _verify_reconciliation_after_refresh(opener: Any, csrf: str) -> None:
     result = _json_request(opener, "/api/reconcile", payload={}, csrf=csrf)
     assert result == {"checked": 1, "reconciled": 1, "pending": 0}
+
+
+def _recreate_synthetic_target(target: Path) -> None:
+    if target.exists() or target.is_symlink():
+        pytest.fail("the synthetic target unexpectedly exists before recreation")
+    target.write_bytes(RECREATED_CONTENT)
+    os.utime(target, None)
+    if target.read_bytes() != RECREATED_CONTENT:
+        pytest.fail("the recreated synthetic target has unexpected content")
+
+
+def _verify_recreated_target_is_still_missing_from_index(
+    opener: Any, csrf: str
+) -> None:
+    search = _json_request(opener, "/api/search", payload={"query": "913"}, csrf=csrf)
+    assert search["total"] == 0
+    assert search["items"] == []
+    status = _json_request(opener, "/api/index/status")
+    assert status["pending_reconciliation"] == 0
+
+
+def _verify_recreated_target_is_searchable(
+    opener: Any, csrf: str, target: Path, app_data: Path
+) -> None:
+    assert target.read_bytes() == RECREATED_CONTENT
+    search = _json_request(opener, "/api/search", payload={"query": "913"}, csrf=csrf)
+    assert search["total"] == 1
+    assert len(search["items"]) == 1
+    item = cast(dict[str, Any], search["items"][0])
+    assert item["name"] == TARGET_RELATIVE.name
+    assert item["actions"]["trash"] is True
+    status = _json_request(opener, "/api/index/status")
+    assert status["pending_reconciliation"] == 0
+    _verify_private_trash(target, app_data)

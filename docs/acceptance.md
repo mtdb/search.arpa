@@ -257,6 +257,16 @@ checkout because the detector did not resolve the temporary snapshot range.
   checked pre-refresh `/fts/d/{sid}` HTTP 200, ran the pinned CLI's incremental
   `scan` and `sqlite-index`, restarted the disposable container, then verified
   a real 404 cleared stale suppression. The normal app keeps Trash disabled.
+- **A24 — real recreate and search reappearance:**
+  `SEARCH_ARPA_TRASH_REAL_FIXTURE=1 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-a24-20261130-sist2 SEARCH_ARPA_TRASH_SIST2_PORT=14103 SEARCH_ARPA_TRASH_FIXTURE_ROOT="$PWD/.fixture-a24-20261130" SEARCH_ARPA_TRASH_APP_ROOT="$PWD/.fixture-a24-app-20261130" SEARCH_ARPA_TRASH_APP_URL=http://127.0.0.1:14104 SEARCH_ARPA_TRASH_APP_PORT=14104 UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run --offline pytest tests/integration/test_trash_real_fixture.py -q`
+  — **1 passed in 32.93 seconds** against the pinned 4.1.2 fixture and marked
+  synthetic file. After a real GIO move, confirmed 404 reconciliation, and
+  path recreation, one `scan --incremental`, `sqlite-index --rebuild`, and
+  restart still returned no result. Repeating that exact refresh cycle made
+  the recreated file searchable; the old synthetic item remained in private
+  XDG Trash and no stale reconciliation remained. Both fixture roots and the
+  container were isolated and verified before the test. This is a tested
+  workaround, not a claim that one refresh always exposes a recreated path.
 - **A22 — interruption recovery around synthetic GIO:**
   `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_restart_with_interrupted_synthetic_operation_never_retries_or_claims_success -q`
   — 2 passed. The first case restarted after marking an item `processing` but
@@ -344,7 +354,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A21 | Pass for tested fixture | The pinned real sist2 fixture indexed one synthetic file under two indexes. The real app returned both hits, deduplicated prepare to one action, performed one GIO Trash move, preserved an outside sentinel, then suppressed both results. Other overlapping mount aliases remain untested. |
 | A22 | Pass for tested synthetic GIO fixture paths | A child app process was actually terminated after the durable processing marker before GIO and after a real GIO move before the journal outcome. Restart marked both operations unknown, did not retry, and did not claim success. The pre-GIO file remained; the post-GIO file remained as the single private Trash item. Power loss and kernel/storage failures were not tested. |
 | A23 | Pass for tested fixture | T observed the real stale ID before refresh, ran the documented pinned scan/index CLI sequence, restarted sist2, and cleared suppression only after real `/fts/d/{sid}` 404. J also verifies the authenticated status API reports pending counts around a synthetic reconciliation case. |
-| A24 | Partial | Synthetic API test restored a trashed fixture path and verified it reappears. Not repeated through a real sist2 rescan. |
+| A24 | Pass for tested fixture with refresh caveat | The pinned fixture's real app test moved the marked file to private GIO Trash, reconciled its 404, recreated the same path, then repeated the documented `scan --incremental`, `sqlite-index --rebuild`, and restart sequence after the first cycle returned no result. Search.arpa then returned the recreated file; the original remained in private Trash and reconciliation was clear. One refresh cycle did not surface it in this fixture, so operators must verify search results and repeat refresh when needed. |
 | A25 | Partial | Mock API tests verify login, CSRF, origin and unauthenticated rejection. No full real-origin browser attack suite. |
 | A26 | Partial | The pinned fixture verified SQLite `/status` returns 500 and the adapter refuses redirects. Synthetic MockTransport tests cover 500 sanitization, redirects, timeout, connection failure, malformed JSON, incompatible object/list schemas, and the rule that only document 404 means absent. The failure matrix has not been repeated against the real fixture. |
 | A27 | Not verified | No outbound-network-blocked installed-model inference test; no model is installed. |

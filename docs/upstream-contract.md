@@ -281,6 +281,18 @@ incremental `scan` and `sqlite-index` CLI workflow, a fixture-container restart,
 then a post-refresh `/fts/d/{sid}` HTTP 404 and cleared suppression. No sist2
 database file was opened by the app or tests.
 
+The A24 follow-up recreated the marked synthetic path after that 404. One
+incremental filesystem scan, `sqlite-index --rebuild`, and service restart did
+not make the recreated document searchable. Repeating that same scan, rebuild,
+and restart did; search.arpa then returned the file with no stale suppression.
+The integration test records both refresh cycles. This is an observed
+recreation-after-removal behavior of the pinned fixture, not a general sist2
+contract. Operators should verify the result after refresh; if the recreated
+path is still absent, repeat `scan --incremental`, `sqlite-index --rebuild`,
+and the service restart. A SQLite search-index rebuild can cost more than an
+incremental update on large indexes. No index database was read or modified
+directly by search.arpa or the test.
+
 For this test only, launch the app from an isolated app config/state/data root
 with a test-only in-process override of `search_arpa.main.TRASH_MUTATIONS_VERIFIED`
 to `True`. The normal `python -m search_arpa serve` entry point does not enable
