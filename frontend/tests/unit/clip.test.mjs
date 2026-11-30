@@ -33,6 +33,17 @@ test("encodes a lexical token into sist2's CLIP tensor shape", () => {
   );
 });
 
+test("uses OpenAI CLIP's byte map for UTF-8 bytes outside visible ranges", () => {
+  const accentedTokenizer = {
+    encoder: { Ã: 8, "Ń</w>": 9 },
+    bpe_ranks: {},
+  };
+
+  const tokens = encodeClipText("í", accentedTokenizer);
+
+  assert.deepEqual(Array.from(tokens.slice(0, 4)), [49_406, 8, 9, 49_407]);
+});
+
 test("adds end token after truncating the content to 76 positions", () => {
   const tokens = encodeClipText("a ".repeat(80), tokenizer);
 

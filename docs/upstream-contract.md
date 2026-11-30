@@ -268,6 +268,16 @@ upstream usage docs](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933f
 [CLIP inference class](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e82a6825a8dd353271/sist2-vue/src/ml/CLIPTransformerModel.js),
 and [query UI](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e82a6825a8dd353271/sist2-vue/src/components/EmbeddingsSearchBar.vue).
 
+Comparing the independent TypeScript byte encoder with OpenAI CLIP's published
+`bytes_to_unicode` implementation found that the visible byte range
+`¡`–`¬` contains 12 code points, not 15. The implementation now maps byte
+`0xAD` through the canonical extended Unicode range; a unit regression
+uses `í` (UTF-8 bytes `0xC3 0xAD`) and a synthetic vocabulary to check the
+resulting token IDs. This verifies this byte-map edge case only. It does not
+verify the full BPE vocabulary/ranks, upstream ONNX graph, vector normalization,
+or indexed-vector parity. Reference: [OpenAI CLIP tokenizer source](https://raw.githubusercontent.com/openai/CLIP/main/clip/simple_tokenizer.py)
+and [repository MIT license](https://raw.githubusercontent.com/openai/CLIP/main/LICENSE).
+
 Additional upstream review confirmed that the official CLIP user-script README
 calls `ViT-B/32` the only variant with a published ONNX text encoder and that
 its script registers that model's vectors for sist2 search. This is exploratory
@@ -288,7 +298,11 @@ README](https://github.com/sist2app/sist2-script-clip/blob/main/README.md),
 [script implementation](https://github.com/sist2app/sist2-script-clip/blob/main/run.py),
 [official sist2 model repository](https://github.com/sist2app/sist2-models),
 [OpenAI CLIP repository](https://github.com/openai/CLIP), and [OpenAI CLIP model
-card](https://github.com/openai/CLIP/blob/main/model-card.md).
+card](https://github.com/openai/CLIP/blob/main/model-card.md). The reviewed
+[LAION ViT-B/32 model card](https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K)
+labels its weights MIT-licensed but adopts the same OpenAI deployment and
+English-language constraints; its checkpoint is also not the encoder registered
+by the tested sist2 script.
 
 The image gallery currently supports lexical image filtering, thumbnails, and
 safe previews. A disabled Visual control explains that no compatible local

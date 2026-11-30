@@ -14,7 +14,7 @@ const TOKEN_PATTERN =
 function byteEncoder(): Map<number, string> {
   const visible = [
     ...Array.from({ length: 94 }, (_, index) => index + 33),
-    ...Array.from({ length: 15 }, (_, index) => index + 161),
+    ...Array.from({ length: 12 }, (_, index) => index + 161),
     ...Array.from({ length: 82 }, (_, index) => index + 174),
   ];
   const mappedCodepoints = [...visible];
