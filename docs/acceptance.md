@@ -62,6 +62,15 @@ app captured and visually checked the search results and image gallery, then
 removed its temporary test and screenshots. The generated JPEG and OCR PNG
 displayed, and CLIP visual search was disabled because `/i` reported no models.
 
+The expanded synthetic corpus was also tested in Chromium against the real app.
+Three read-only tests passed for keyboard search, the image gallery, the disabled
+Visual control with Text still available, and the read-only Status panel. Two
+additional tests passed with the test-only Trash capability override: shift
+selection included all 10 synthetic results, and cancelling the review made no
+`/api/trash/commit` request. The synthetic Trash target's bytes remained
+unchanged and no private Trash directory appeared. The app, container, and
+corpus were removed after the run.
+
 The committed feature passed `./scripts/quality.sh --full --base main` in a
 clean temporary clone. The gate reported **11 checks
 passed**: code quality, pytest, frontend unit/Biome/TypeScript/build, and
@@ -186,10 +195,10 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A08 | Partial | R verified original bytes and thumbnail contract; app preview/download routes were exercised. Range and all content types remain unverified. |
 | A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Real sist2-backed and SVG file-preview cases remain unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |
-| A11 | Partial | Missing-model UI is explicitly disabled. Wrong-checkpoint and wrong-dimension model cases were not exercised with real assets. |
+| A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic unit tests reject missing token IDs and any model output that is not finite and 512-dimensional. No real checkpoint or asset parity test is available. |
 | A12 | Not verified | No PII plugin fixture or present/absent PII-tag coverage. |
-| A13 | Partial | Shift-range browser selection passed against the real synthetic app. A separate mock-only Chromium flow covered select-page and deselect; mode-reset behavior remains incomplete. |
-| A14 | Partial | Mock-only Chromium flow opened and cancelled the review and asserted there was no commit request. A synthetic app API test prepared an intent and confirmed the temporary file and stale journal were unchanged; real sist2-backed cancellation remains unverified. |
+| A13 | Partial | Real-app Chromium shift-selected the 10 synthetic results on the current page. Select-page, deselect and mode-reset coverage remains incomplete. |
+| A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
 | A16 | Partial | Synthetic path/API checks cover changed or unsafe targets and per-item outcomes; missing, inaccessible, and read-only real files were not exercised end to end. |
 | A17 | Partial | Unit/API tests cover session scoping, expiry, invalid references, idempotent replay, and duplicate-key rejection. No exhaustive forged-token/expired-session real mutation suite. |
@@ -203,7 +212,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A25 | Partial | Mock API tests verify login, CSRF, origin and unauthenticated rejection. No full real-origin browser attack suite. |
 | A26 | Partial | Mock tests cover incompatible version; R observed SQLite `/status` 500 and the adapter refuses redirects. Timeout/unreachable/schema cases are not all exercised with the real fixture. |
 | A27 | Not verified | No outbound-network-blocked installed-model inference test; no model is installed. |
-| A28 | Partial | Keyboard search, shift selection, and the status panel were inspected in Chromium. Narrow viewport, full focus management, and contrast checks remain. |
+| A28 | Partial | Chromium exercised keyboard search, image gallery controls, shift selection, review cancellation, and the status panel. Narrow viewport, full focus management, and contrast checks remain. |
 | A29 | Not verified | User-service start/stop/restart acceptance has not been run. |
 | A30 | Partial | Trash stays disabled in normal app runs. GIO rejected the sandbox's internal `/tmp` mount; no permanent-delete fallback exists. Other headless/mount conditions remain untested. |
 

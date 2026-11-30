@@ -63,6 +63,12 @@ test("shows a generated image in the gallery", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Preview synthetic-image.jpg" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Text", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Visual unavailable" }),
+  ).toBeDisabled();
   await expect(page.locator(".image-button img").first()).toHaveAttribute(
     "src",
     /\/api\/files\//,
@@ -120,13 +126,13 @@ test("shift-selects the eligible range on the current page", async ({
   const checkboxes = page.locator(
     'input[type="checkbox"][aria-label^="Select "]',
   );
-  await expect(checkboxes).toHaveCount(5);
+  await expect(checkboxes).toHaveCount(10);
   await checkboxes.first().click();
   await checkboxes.last().click({ modifiers: ["Shift"] });
-  for (let index = 0; index < 5; index += 1) {
+  for (let index = 0; index < 10; index += 1) {
     await expect(checkboxes.nth(index)).toBeChecked();
   }
-  await expect(page.getByLabel("Selected files")).toContainText("5 selected");
+  await expect(page.getByLabel("Selected files")).toContainText("10 selected");
 });
 
 test("selects and clears the page, then cancels Trash review", async ({
@@ -136,6 +142,12 @@ test("selects and clears the page, then cancels Trash review", async ({
     !trashEnabled,
     "requires the disposable synthetic Trash fixture configuration",
   );
+  const commitRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/trash/commit") {
+      commitRequests.push(request.url());
+    }
+  });
   await page.goto("/");
   await page.getByLabel("Local sign-in secret").fill(readSecret());
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -147,15 +159,15 @@ test("selects and clears the page, then cancels Trash review", async ({
   const checkboxes = page.locator(
     'input[type="checkbox"][aria-label^="Select "]',
   );
-  await expect(checkboxes).toHaveCount(5);
+  await expect(checkboxes).toHaveCount(10);
   await page
     .getByRole("button", { name: "Select eligible files on this page" })
     .click();
-  await expect(page.getByLabel("Selected files")).toContainText("5 selected");
+  await expect(page.getByLabel("Selected files")).toContainText("10 selected");
 
   await page.getByRole("button", { name: "Deselect all" }).click();
   await expect(page.getByLabel("Selected files")).toHaveCount(0);
-  for (let index = 0; index < 5; index += 1) {
+  for (let index = 0; index < 10; index += 1) {
     await expect(checkboxes.nth(index)).not.toBeChecked();
   }
 
@@ -166,10 +178,11 @@ test("selects and clears the page, then cancels Trash review", async ({
   const review = page.getByRole("dialog", {
     name: "Review files to send to Trash",
   });
-  await expect(review.getByText("5 eligible")).toBeVisible();
+  await expect(review.getByText("10 eligible")).toBeVisible();
   await review.getByRole("button", { name: "Close" }).click();
   await expect(review).toHaveCount(0);
-  await expect(page.getByLabel("Selected files")).toContainText("5 selected");
+  await expect(page.getByLabel("Selected files")).toContainText("10 selected");
+  expect(commitRequests).toEqual([]);
 });
 
 test("reviews and confirms Trash for one synthetic fixture file", async ({
