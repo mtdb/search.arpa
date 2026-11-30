@@ -80,59 +80,98 @@ function mergeToken(token: string, ranks: Record<string, number>): string[] {
 }
 
 export function parseClipTokenizer(value: unknown): ClipTokenizerData {
+  const model = getCompatibleBpeModel(value);
+  return {
+    encoder: parseVocabulary(model.vocab),
+    bpe_ranks: parseMergeRanks(model.merges),
+  };
+}
+
+function getCompatibleBpeModel(value: unknown): {
+  vocab: Record<string, unknown>;
+  merges: unknown[];
+} {
   if (!isRecord(value) || !isRecord(value.model)) {
     throw new ClipTokenizerError("the local CLIP tokenizer is invalid");
   }
   const model = value.model;
-  if (
-    model.type !== "BPE" ||
-    model.end_of_word_suffix !== "</w>" ||
-    !isRecord(model.vocab) ||
-    !Array.isArray(model.merges) ||
-    model.vocab["<|startoftext|>"] !== START_TOKEN ||
-    model.vocab["<|endoftext|>"] !== END_TOKEN ||
-    Object.keys(model.vocab).length > MAX_VOCAB_SIZE ||
-    model.merges.length === 0 ||
-    model.merges.length > MAX_MERGE_COUNT
-  ) {
-    throw new ClipTokenizerError("the local CLIP tokenizer is incompatible");
+  if (model.type !== "BPE") throw tokenizerIncompatible();
+  if (model.end_of_word_suffix !== "</w>") throw tokenizerIncompatible();
+  if (!isRecord(model.vocab) || !Array.isArray(model.merges)) {
+    throw tokenizerIncompatible();
   }
+  validateTokenizerBounds(model.vocab, model.merges);
+  return { vocab: model.vocab, merges: model.merges };
+}
 
-  const encoder: Record<string, number> = {};
+function validateTokenizerBounds(
+  vocab: Record<string, unknown>,
+  merges: unknown[],
+): void {
+  if (vocab["<|startoftext|>"] !== START_TOKEN) throw tokenizerIncompatible();
+  if (vocab["<|endoftext|>"] !== END_TOKEN) throw tokenizerIncompatible();
+  if (Object.keys(vocab).length > MAX_VOCAB_SIZE) throw tokenizerIncompatible();
+  if (merges.length === 0 || merges.length > MAX_MERGE_COUNT) {
+    throw tokenizerIncompatible();
+  }
+}
+
+function parseVocabulary(
+  vocab: Record<string, unknown>,
+): Record<string, number> {
+  const encoder = Object.create(null) as Record<string, number>;
   const tokenIds = new Set<number>();
-  for (const [token, tokenId] of Object.entries(model.vocab)) {
-    if (
-      token.length === 0 ||
-      token.length > 256 ||
-      typeof tokenId !== "number" ||
-      !Number.isSafeInteger(tokenId) ||
-      tokenId < 0 ||
-      tokenIds.has(tokenId)
-    ) {
-      throw new ClipTokenizerError("the local CLIP tokenizer is incompatible");
+  for (const [token, value] of Object.entries(vocab)) {
+    if (!isValidVocabularyEntry(token, value, tokenIds)) {
+      throw tokenizerIncompatible();
     }
-    encoder[token] = tokenId;
-    tokenIds.add(tokenId);
+    encoder[token] = value;
+    tokenIds.add(value);
   }
+  return encoder;
+}
 
-  const bpeRanks: Record<string, number> = {};
-  for (const [rank, merge] of model.merges.entries()) {
-    const parts = typeof merge === "string" ? merge.split(" ") : [];
-    if (
-      parts.length !== 2 ||
-      parts.some((part) => part.length === 0 || part.length > 256)
-    ) {
-      throw new ClipTokenizerError("the local CLIP tokenizer is incompatible");
-    }
-    const key = JSON.stringify(parts);
-    if (key in bpeRanks) {
+function isValidVocabularyEntry(
+  token: string,
+  value: unknown,
+  tokenIds: Set<number>,
+): value is number {
+  if (token.length === 0 || token.length > 256) return false;
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) return false;
+  return value >= 0 && !tokenIds.has(value);
+}
+
+function parseMergeRanks(merges: unknown[]): Record<string, number> {
+  const ranks: Record<string, number> = {};
+  for (const [rank, merge] of merges.entries()) {
+    const pair = parseMergePair(merge);
+    const key = JSON.stringify(pair);
+    if (key in ranks) {
       throw new ClipTokenizerError(
         "the local CLIP tokenizer has duplicate merges",
       );
     }
-    bpeRanks[key] = rank;
+    ranks[key] = rank;
   }
-  return { encoder, bpe_ranks: bpeRanks };
+  return ranks;
+}
+
+function parseMergePair(value: unknown): [string, string] {
+  if (typeof value !== "string") throw tokenizerIncompatible();
+  const separator = value.indexOf(" ");
+  if (separator < 1 || value.indexOf(" ", separator + 1) !== -1) {
+    throw tokenizerIncompatible();
+  }
+  const left = value.slice(0, separator);
+  const right = value.slice(separator + 1);
+  if (left.length > 256 || right.length === 0 || right.length > 256) {
+    throw tokenizerIncompatible();
+  }
+  return [left, right];
+}
+
+function tokenizerIncompatible(): ClipTokenizerError {
+  return new ClipTokenizerError("the local CLIP tokenizer is incompatible");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
