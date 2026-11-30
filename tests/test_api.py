@@ -537,7 +537,10 @@ async def commit_synthetic_review(
 
 
 async def wait_for_completed_operation(
-    client: httpx.AsyncClient, operation_id: str
+    client: httpx.AsyncClient,
+    operation_id: str,
+    *,
+    expected_outcome: str = "trashed",
 ) -> dict[str, Any]:
     status = "committing"
     for _ in range(100):
@@ -549,7 +552,7 @@ async def wait_for_completed_operation(
             break
         await asyncio.sleep(0.01)
     assert status == "completed"
-    assert operation["items"][0]["outcome"] == "trashed"
+    assert operation["items"][0]["outcome"] == expected_outcome
     return operation
 
 
@@ -717,3 +720,102 @@ def test_preparing_then_cancelling_trash_leaves_synthetic_file_untouched(
         assert journal.stale_count() == 0
 
     run_api(app, scenario)
+
+
+@pytest.mark.parametrize("failure", ["missing", "read-only", "disappeared", "replaced"])
+def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
+    local_filesystem_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    if shutil.which("gio") is None:
+        pytest.skip("GIO is not installed")
+    if os.getuid() == 0:
+        pytest.skip("Trash integration must run as an unprivileged user")
+
+    tmp_path = local_filesystem_tmp_path
+    (tmp_path / ".search-arpa-synthetic-fixture").touch()
+    root = tmp_path / "mapped-root"
+    note_directory = root / "notes"
+    note_directory.mkdir(parents=True, mode=0o700)
+    target = note_directory / "local-note.txt"
+    expected_content = b"Synthetic local note and text.\n"
+    replacement_content = b"Synthetic replacement remains here.\n"
+    if failure != "missing":
+        target.write_bytes(expected_content)
+    outside = tmp_path / "outside-synthetic-sentinel.txt"
+    outside_content = b"outside synthetic sentinel remains intact\n"
+    outside.write_bytes(outside_content)
+    if failure == "read-only":
+        note_directory.chmod(0o500)
+    home = tmp_path / "home"
+    xdg_data_home = tmp_path / "xdg-data"
+    home.mkdir(mode=0o700)
+    xdg_data_home.mkdir(mode=0o700)
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+
+    transport, _ = synthetic_transport()
+    app = create_app(
+        trash_app_config(root),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+        journal_path=tmp_path / "state" / "operations.sqlite3",
+        trash_environment={"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)},
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        search = await client.post(
+            "/api/search",
+            json={"query": "local"},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        reference = search.json()["items"][0]["ref"]
+        review = await client.post(
+            "/api/trash/prepare",
+            json={"refs": [reference]},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert review.status_code == 200
+        if failure not in {"disappeared", "replaced"}:
+            item = review.json()["items"][0]
+            assert review.json()["eligible_count"] == 0
+            assert review.json()["intent_id"] is None
+            assert item["eligible"] is False
+            assert item["reason"]
+            return
+
+        review_data = review.json()
+        assert review_data["eligible_count"] == 1
+        if failure == "disappeared":
+            target.unlink()
+        else:
+            replacement = note_directory / "replacement-staging.txt"
+            replacement.write_bytes(replacement_content)
+            os.replace(replacement, target)
+        committed = await client.post(
+            "/api/trash/commit",
+            json={
+                "intent_id": review_data["intent_id"],
+                "idempotency_key": str(uuid.uuid4()),
+            },
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert committed.status_code == 200
+        operation = await wait_for_completed_operation(
+            client, committed.json()["operation_id"], expected_outcome="refused"
+        )
+        assert operation["items"][0]["reason"]
+
+    try:
+        run_api(app, scenario)
+        assert outside.read_bytes() == outside_content
+        assert not (xdg_data_home / "Trash").exists()
+        if failure == "read-only":
+            assert target.read_bytes() == expected_content
+        elif failure == "replaced":
+            assert target.read_bytes() == replacement_content
+        elif failure in {"missing", "disappeared"}:
+            assert not target.exists()
+    finally:
+        note_directory.chmod(0o700)
