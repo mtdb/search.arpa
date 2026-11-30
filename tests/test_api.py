@@ -264,6 +264,48 @@ def test_login_csrf_and_read_only_capabilities() -> None:
     run_api(app, scenario)
 
 
+def test_host_origin_csrf_and_media_guards_reject_before_upstream_access() -> None:
+    transport, upstream_requests = synthetic_transport()
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        bad_host = await client.get(
+            "/api/session", headers={"Host": "attacker.invalid"}
+        )
+        assert bad_host.status_code == 403
+        assert bad_host.json()["detail"] == "request host is not allowed"
+        assert bad_host.headers["x-content-type-options"] == "nosniff"
+        assert bad_host.headers["cache-control"] == "no-store"
+
+        unauthenticated_media = await client.get("/api/files/not-a-reference/preview")
+        assert unauthenticated_media.status_code == 401
+
+        csrf = await login(client)
+        missing_csrf = await client.post(
+            "/api/search",
+            json={"query": "synthetic"},
+            headers={"Origin": APP_ORIGIN},
+        )
+        assert missing_csrf.status_code == 403
+
+        wrong_origin = await client.post(
+            "/api/search",
+            json={"query": "synthetic"},
+            headers={
+                "Origin": "http://attacker.invalid",
+                "X-CSRF-Token": csrf,
+            },
+        )
+        assert wrong_origin.status_code == 403
+        assert upstream_requests == []
+
+    run_api(app, scenario)
+
+
 def test_capabilities_discover_models_without_exposing_urls_or_enabling_search() -> (
     None
 ):

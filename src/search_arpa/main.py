@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
@@ -125,7 +126,19 @@ def _configure_app(app: FastAPI, context: ApiContext) -> None:
 
 
 async def _security_headers(request: Request, call_next: Any) -> Response:
-    response = cast(Response, await call_next(request))
+    allowed_hosts = {
+        urlsplit(origin).netloc.lower()
+        for origin in request.app.state.config.server.allowed_origins
+    }
+    request_host = request.headers.get("host", "").lower()
+    response: Response
+    if request_host not in allowed_hosts:
+        response = JSONResponse(
+            status_code=403,
+            content={"detail": "request host is not allowed"},
+        )
+    else:
+        response = cast(Response, await call_next(request))
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"

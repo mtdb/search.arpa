@@ -3,8 +3,9 @@
 ## Current protections
 
 - The app binds to IPv4 loopback by default and accepts only exact configured
-  application origins for POST requests. It does not enable CORS or trust
-  forwarded headers.
+  application Host values on every request and exact configured application
+  Origins for POST requests. It does not enable CORS or trust forwarded
+  headers.
 - API data requires the local login. Sessions use signed, HttpOnly,
   SameSite=Strict cookies. Login requires the exact configured Origin; all
   authenticated POST APIs require a session-bound CSRF token.
