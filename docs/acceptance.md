@@ -392,13 +392,12 @@ The wrapper's actual scan/index/reload behavior must be configured and verified
 by the owner; this extension does not upgrade A23 beyond the disposable real
 fixture result above.
 
-The latest feature commit was checked in a clean temporary clone
-with `PATH="/home/mauricio/.local/share/pnpm/bin:/home/mauricio/.local/bin:$PATH"
-UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_PROJECT_ENVIRONMENT=/home/mauricio/Projects/search_arpa/.venv
-UV_LINK_MODE=copy ./scripts/quality.sh --full --base main`. All **11 checks
-passed**, including deterministic RepoWise health, security, and doc-drift.
-Playwright was skipped because the gate was not given an app URL and test-secret;
-browser checks are recorded separately. The quality run used a clean clone and
-did not include the user's unstaged `docs/IMPLEMENTATION_SPEC.md` changes. The
-required remaining product gates are listed in [limitations](limitations.md),
-and release acceptance remains partial.
+On branch `feat/search-arpa-m0` at commit `0b89721`,
+`PATH=/home/mauricio/.local/share/pnpm/bin:$PATH UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --full --base main`
+passed **11 checks**, including pytest, frontend unit/Biome/TypeScript/build,
+and deterministic RepoWise health, security, and doc-drift. The gate skipped
+Playwright because no app URL and test-secret were provided; browser tests are
+recorded separately. Its informational risk report was unavailable/timed out.
+The corrected complexity findings passed the health gate. Required remaining
+product gates are listed in [limitations](limitations.md), and release
+acceptance remains partial.
