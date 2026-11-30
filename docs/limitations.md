@@ -65,10 +65,12 @@ The real isolated integration test used sist2
 The integration test now runs the pinned fixture's incremental `scan`,
 `sqlite-index`, and service restart after the Trash operation. It verifies that
 reconciliation retains the stale entry before refresh and clears it only after
-the real `/fts/d/{sid}` route returns 404. This does not verify hostile
-concurrent writers, restart reconciliation after an actual crash, every
-FreeDesktop Trash implementation, or M3's full A13–A22 acceptance set.
-Path-based GIO retains a documented rename race.
+the real `/fts/d/{sid}` route returns 404. This does not verify every
+FreeDesktop Trash implementation or M3's full A13–A22 acceptance set. A22
+terminates an isolated child app process on both sides of the GIO boundary and
+verifies conservative restart recovery. Power loss, kernel or storage failures,
+and hostile concurrent writers remain untested. Path-based GIO retains a
+documented rename race.
 
 The app cannot verify a scan's coverage. The example unit passed install/enable,
 service lifecycle, and auto-start after a private user-manager restart using

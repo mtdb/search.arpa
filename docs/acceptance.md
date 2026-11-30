@@ -189,6 +189,15 @@ checkout because the detector did not resolve the temporary snapshot range.
   — **5 passed**. Four parameterized negative paths used a marked temporary
   corpus and synthetic upstream responses; one path also exercised a real GIO
   move and verified idempotent replay did not add another Trash item.
+- **A22 — actual process termination at the GIO boundary:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run pytest tests/test_api.py::test_os_process_crash_at_gio_boundary_recovers_without_retry -q`
+  — **2 passed**. A child app process called `os._exit` after the durable
+  `processing` marker but before GIO, and separately after a real GIO move of
+  the marked synthetic file but before recording the outcome. On app restart,
+  both batches recovered as `unknown` without retry or false success; the
+  pre-GIO original remained, and the post-GIO file remained as the single item
+  in private XDG Trash. These runs test process termination, not power loss or
+  kernel/storage failure.
 - **A29 — isolated user-service lifecycle:**
   `UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run python scripts/verify_user_service.py`
   — passed. The example unit was installed and enabled in a private temporary
@@ -317,7 +326,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A19 | Partial | A real pinned fixture search returned a synthetic ZIP member with path `synthetic-archive.zip#`; its `/f/{sid}` route served the backing ZIP. The adapter now marks the hit as a member, and the opt-in app test verifies preview, download, and Trash preparation are refused while archive bytes remain unchanged. Nested archives, other formats, and rewritten URLs remain unverified. |
 | A20 | Partial | A synthetic API/filesystem test atomically replaced a reviewed file before commit; the operation was refused and the replacement remained intact. Concurrent replacement at the GIO call boundary remains unverified and is a documented race. |
 | A21 | Pass for tested fixture | The pinned real sist2 fixture indexed one synthetic file under two indexes. The real app returned both hits, deduplicated prepare to one action, performed one GIO Trash move, preserved an outside sentinel, then suppressed both results. Other overlapping mount aliases remain untested. |
-| A22 | Partial | Synthetic recovery tests now cover both sides of the GIO boundary: an actual private-Trash move before app restart and interruption before GIO. Restart marks the item unknown, does not retry, and does not claim success; the pre-GIO file remains. Process termination itself is simulated by durable `processing` state, not an OS-killed app. |
+| A22 | Pass for tested synthetic GIO fixture paths | A child app process was actually terminated after the durable processing marker before GIO and after a real GIO move before the journal outcome. Restart marked both operations unknown, did not retry, and did not claim success. The pre-GIO file remained; the post-GIO file remained as the single private Trash item. Power loss and kernel/storage failures were not tested. |
 | A23 | Pass for tested fixture | T observed the real stale ID before refresh, ran the documented pinned scan/index CLI sequence, restarted sist2, and cleared suppression only after real `/fts/d/{sid}` 404. J also verifies the authenticated status API reports pending counts around a synthetic reconciliation case. |
 | A24 | Partial | Synthetic API test restored a trashed fixture path and verified it reappears. Not repeated through a real sist2 rescan. |
 | A25 | Partial | Mock API tests verify login, CSRF, origin and unauthenticated rejection. No full real-origin browser attack suite. |

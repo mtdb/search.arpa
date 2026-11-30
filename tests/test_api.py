@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -19,8 +20,11 @@ from urllib.parse import unquote
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
+from search_arpa import main as search_arpa_main
+from search_arpa.api import trash as trash_api
+from search_arpa.api.session import SessionRoutes
 from search_arpa.config import (
     AppConfig,
     FilesystemConfig,
@@ -1192,3 +1196,215 @@ def test_restart_with_interrupted_synthetic_operation_never_retries_or_claims_su
         else:
             assert target.read_bytes() == expected_content
             assert not trash_root.exists()
+
+
+@pytest.mark.parametrize(
+    ("crash_stage", "expected_exit_code"),
+    [("before-gio", 82), ("after-gio", 83)],
+)
+def test_os_process_crash_at_gio_boundary_recovers_without_retry(
+    local_filesystem_tmp_path: Path,
+    crash_stage: str,
+    expected_exit_code: int,
+) -> None:
+    if shutil.which("gio") is None:
+        pytest.skip("GIO is not installed")
+    if os.getuid() == 0:
+        pytest.skip("Trash integration must run as an unprivileged user")
+
+    tmp_path = local_filesystem_tmp_path
+    (tmp_path / ".search-arpa-synthetic-fixture").write_text(
+        "synthetic process crash fixture\n", encoding="utf-8"
+    )
+    root = tmp_path / "mapped-root"
+    note_directory = root / "notes"
+    note_directory.mkdir(parents=True, mode=0o700)
+    target = note_directory / "local-note.txt"
+    expected_content = b"Synthetic local note and text.\n"
+    target.write_bytes(expected_content)
+    home = tmp_path / "home"
+    xdg_data_home = tmp_path / "xdg-data"
+    home.mkdir(mode=0o700)
+    xdg_data_home.mkdir(mode=0o700)
+    journal_path = tmp_path / "state" / "operations.sqlite3"
+    state_path = tmp_path / "operation-identity.json"
+
+    process = multiprocessing.get_context("fork").Process(
+        target=_trash_crash_worker,
+        args=(root, home, xdg_data_home, journal_path, state_path, crash_stage),
+    )
+    process.start()
+    process.join(timeout=20)
+    if process.is_alive():
+        worker_log = state_path.with_suffix(".log")
+        progress = (
+            worker_log.read_text(encoding="utf-8")
+            if worker_log.exists()
+            else "no worker log"
+        )
+        process.terminate()
+        process.join(timeout=5)
+        pytest.fail(
+            f"synthetic crash worker did not reach the GIO boundary: {progress}"
+        )
+    if process.exitcode != expected_exit_code:
+        worker_log = state_path.with_suffix(".log")
+        progress = (
+            worker_log.read_text(encoding="utf-8")
+            if worker_log.exists()
+            else "no worker log"
+        )
+        pytest.fail(
+            f"synthetic crash worker exited {process.exitcode}, expected "
+            f"{expected_exit_code}: {progress}"
+        )
+    operation = json.loads(state_path.read_text(encoding="utf-8"))
+
+    trash_root = xdg_data_home / "Trash"
+    if crash_stage == "after-gio":
+        assert not target.exists()
+        assert_private_trash_contents(xdg_data_home, target)
+    else:
+        assert target.read_bytes() == expected_content
+        assert not trash_root.exists()
+
+    transport, _ = synthetic_transport()
+    restarted_app = create_app(
+        trash_app_config(root),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+        journal_path=journal_path,
+        trash_environment={"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)},
+    )
+
+    async def verify_recovery() -> None:
+        async with restarted_app.router.lifespan_context(restarted_app):
+            recovered = restarted_app.state.journal.get_batch(
+                operation["intent_id"], operation["session_id"]
+            )
+            assert recovered.status == "unknown"
+            assert recovered.items[0]["outcome"] == "unknown"
+            assert recovered.items[0]["reason"] == "interrupted operation"
+            assert restarted_app.state.context.operation_tasks == {}
+
+    asyncio.run(verify_recovery())
+    if crash_stage == "after-gio":
+        assert_private_trash_contents(xdg_data_home, target)
+    else:
+        assert target.read_bytes() == expected_content
+        assert not trash_root.exists()
+
+
+def _trash_crash_worker(
+    root: Path,
+    home: Path,
+    xdg_data_home: Path,
+    journal_path: Path,
+    state_path: Path,
+    crash_stage: str,
+) -> None:
+    worker_log = state_path.with_suffix(".log")
+
+    def record_stage(stage: str) -> None:
+        with worker_log.open("a", encoding="utf-8") as stream:
+            stream.write(f"{stage}\n")
+
+    record_stage("worker-start")
+    search_arpa_main.TRASH_MUTATIONS_VERIFIED = True
+    original_trash = trash_api.send_to_desktop_trash_async
+    original_session = SessionRoutes.session
+
+    async def capture_session_id(request: Request) -> dict[str, Any]:
+        session_data = await original_session(request)
+        session_data["test_session_id"] = request.session.get("session_id")
+        return session_data
+
+    SessionRoutes.session = staticmethod(capture_session_id)
+
+    async def crash_at_boundary(
+        target_file: Any,
+        *,
+        environment: dict[str, str] | None = None,
+        timeout_seconds: float = 15.0,
+    ) -> None:
+        record_stage("trash-hook")
+        if crash_stage == "after-gio":
+            await original_trash(
+                target_file,
+                environment=environment,
+                timeout_seconds=timeout_seconds,
+            )
+            record_stage("gio-returned")
+            os._exit(83)
+        os._exit(82)
+
+    trash_api.send_to_desktop_trash_async = crash_at_boundary
+    transport, _ = synthetic_transport()
+    app = create_app(
+        trash_app_config(root),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+        journal_path=journal_path,
+        trash_environment={"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)},
+    )
+    record_stage("app-created")
+
+    async def commit_synthetic_target() -> None:
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=APP_ORIGIN
+            ) as client,
+        ):
+            record_stage("lifespan-started")
+            csrf = await login(client)
+            record_stage("logged-in")
+            headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+            search = await client.post(
+                "/api/search", json={"query": "local"}, headers=headers
+            )
+            assert search.status_code == 200
+            record_stage("searched")
+            prepared = await client.post(
+                "/api/trash/prepare",
+                json={"refs": [search.json()["items"][0]["ref"]]},
+                headers=headers,
+            )
+            assert prepared.status_code == 200
+            record_stage("prepared")
+            intent_id = prepared.json()["intent_id"]
+            identity = await client.get("/api/session")
+            assert identity.status_code == 200
+            record_stage("session-captured")
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "intent_id": intent_id,
+                        "session_id": identity.json()["test_session_id"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            state_path.chmod(0o600)
+            committed = await client.post(
+                "/api/trash/commit",
+                json={
+                    "intent_id": intent_id,
+                    "idempotency_key": str(uuid.uuid4()),
+                },
+                headers=headers,
+            )
+            assert committed.status_code == 200
+            record_stage(f"commit-response:{committed.json()}")
+            for _ in range(50):
+                operation = await client.get(
+                    f"/api/operations/{committed.json()['operation_id']}"
+                )
+                record_stage(f"operation:{operation.json()}")
+                if operation.json()["status"] != "committing":
+                    break
+                await asyncio.sleep(0.1)
+            await asyncio.sleep(10)
+            os._exit(99)
+
+    asyncio.run(commit_synthetic_target())
