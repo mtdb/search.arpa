@@ -445,14 +445,12 @@ The wrapper's actual scan/index/reload behavior must be configured and verified
 by the owner; this extension does not upgrade A23 beyond the disposable real
 fixture result above.
 
-On branch `feat/search-arpa-m0` at commit `9680c70`,
+On branch `feat/search-arpa-m0` at commit `f296dd3`,
 `PATH=/home/mauricio/.local/share/pnpm/bin:$PATH UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --full --base main`
 passed **11 checks**, including pytest, frontend unit/Biome/TypeScript/build,
-and deterministic RepoWise health, security, and doc-drift. The gate skipped
-Playwright because no app URL and test-secret were provided; browser tests are
-recorded separately. A preceding run on this commit initially caught the
-controller complexity and URL-builder argument-count limits; the state and URL
-parameter refactor resolved both. The passing run's informational risk report
-was unavailable/timed out. The corrected complexity findings passed the health
-gate. Required remaining product gates are listed in
-[limitations](limitations.md), and release acceptance remains partial.
+and deterministic RepoWise health, security, and doc-drift. Playwright was
+skipped because no app URL and test-secret were provided; the real-fixture
+browser test is recorded separately above. The informational RepoWise risk
+report was unavailable or timed out. Required remaining product gates are
+listed in [limitations](limitations.md), and release acceptance remains
+partial.
