@@ -985,7 +985,15 @@ def test_preparing_then_cancelling_trash_leaves_synthetic_file_untouched(
 
 
 @pytest.mark.parametrize(
-    "failure", ["missing", "read-only", "disappeared", "replaced", "symlinked"]
+    "failure",
+    [
+        "missing",
+        "read-only",
+        "inaccessible",
+        "disappeared",
+        "replaced",
+        "symlinked",
+    ],
 )
 def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
     local_filesystem_tmp_path: Path,
@@ -1012,6 +1020,8 @@ def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
     outside.write_bytes(outside_content)
     if failure == "read-only":
         note_directory.chmod(0o500)
+    elif failure == "inaccessible":
+        note_directory.chmod(0o000)
     home = tmp_path / "home"
     xdg_data_home = tmp_path / "xdg-data"
     home.mkdir(mode=0o700)
@@ -1079,6 +1089,9 @@ def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
         assert outside.read_bytes() == outside_content
         assert not (xdg_data_home / "Trash").exists()
         if failure == "read-only":
+            assert target.read_bytes() == expected_content
+        elif failure == "inaccessible":
+            note_directory.chmod(0o700)
             assert target.read_bytes() == expected_content
         elif failure == "replaced":
             assert target.read_bytes() == replacement_content
