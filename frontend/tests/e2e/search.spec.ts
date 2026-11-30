@@ -254,6 +254,56 @@ test("shift-selects the eligible range on the current page", async ({
   await expect(page.getByLabel("Selected files")).toContainText("10 selected");
 });
 
+test("clears selection on real sort, filter, view, and query changes", async ({
+  page,
+}) => {
+  test.skip(
+    !trashEnabled,
+    "requires the isolated synthetic fixture's selection capability override",
+  );
+  const commitRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/trash/commit") {
+      commitRequests.push(request.url());
+    }
+  });
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill(readSecret());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const search = page.getByLabel("Search local files");
+  await search.waitFor();
+  await search.fill("synthetic");
+  await search.press("Enter");
+
+  const firstCheckbox = page
+    .locator('input[type="checkbox"][aria-label^="Select "]')
+    .first();
+  await expect(firstCheckbox).toBeVisible();
+  await firstCheckbox.check();
+  await expect(page.getByLabel("Selected files")).toContainText("1 selected");
+
+  await page.getByLabel("Sort results").selectOption("name");
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await firstCheckbox.check();
+
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByLabel("Index").selectOption({ label: "synthetic-main" });
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await firstCheckbox.check();
+
+  await page.getByRole("button", { name: "Images", exact: true }).click();
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(firstCheckbox).toBeVisible();
+  await firstCheckbox.check();
+  await expect(page.getByLabel("Selected files")).toContainText("1 selected");
+  await search.fill("coast");
+  await search.press("Enter");
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  expect(commitRequests).toEqual([]);
+});
+
 test("selects and clears the page, then cancels Trash review", async ({
   page,
 }) => {

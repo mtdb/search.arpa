@@ -81,6 +81,25 @@ passed against the pinned disposable fixture as recorded above. The narrow
 viewport screenshot showing the complete filter panel was visually inspected
 and removed.
 
+**Real-app selection reset flow — 2026-11-30:** a fresh fixture pinned to sist2
+4.1.2 (`sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99`)
+indexed ten generated text records. The app used separate fixture-local config,
+state, data, and HOME directories; its only writable mapping pointed to the
+marked synthetic corpus. Before the browser run, Docker inspection verified
+the sole fixture mount, isolated HOME/XDG settings, pinned image, and
+loopback-only endpoint. `/i` reported the expected single SQLite index, and an
+authenticated app search returned exactly the ten synthetic records. A
+temporary app runner enabled the existing Trash test gate only so eligible
+checkboxes rendered; it was configured solely for this synthetic corpus. The
+browser selected records, changed sort, index filter, view, and query, and
+verified selection cleared each time. It observed no `/api/trash/commit`
+request. Afterward all ten generated files retained their original contents
+and no Trash directory existed. The app, container, and fixture were removed.
+Command:
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:19173 SEARCH_ARPA_TEST_SECRET_FILE="$APP_ROOT/state/search.arpa/bootstrap-secret" SEARCH_ARPA_E2E_TRASH_ENABLED=1 pnpm --dir frontend exec playwright test tests/e2e/search.spec.ts --grep 'clears selection on real sort'`
+— **1 passed**. This verifies the reset behavior against the real adapter and
+backend; the capability override was test-only and no file action was run.
+
 **Offline inference runtime smoke:** Chromium loaded the production inference
 module through Vite, generated a constant-output ONNX graph and a synthetic BPE
 tokenizer in the test process, then executed the graph with the actual
@@ -394,7 +413,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A10 | Blocked | Fixture `/i` reported `models: []`. The adapter has a synthetic unit test for the public-source `model`/`embedding`/`sort: embedding` body mapping, while the API returns 503 before the upstream transport for every visual request. There is no compatible checkpoint, tokenizer asset, indexed vector data, parity test, or semantic top-k test. Visual search stays disabled. |
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic API tests cover discovery of registered models, URL redaction, duplicate/invalid metadata rejection, and fail-closed Visual capability. Mock-only Chromium verifies registered model status is rendered while Visual remains unavailable. Eight synthetic unit cases reject missing token IDs and any model output that is not finite and 512-dimensional, check the canonical OpenAI CLIP byte-map edge case for `í`, parse a synthetic Hugging Face BPE tokenizer structure, and exercise a mocked inference session; full BPE/tokenizer parity is unverified. No real checkpoint or asset parity test is available. |
 | A12 | Partial | Mock-only Chromium verifies the Privacy view offers only present `pii.*` tags, sends a selected PII tag as the search filter, and displays unknown detection coverage when none are available. Generic tag mapping has synthetic API coverage. No real PII plugin or tagged sist2 fixture has been tested. |
-| A13 | Partial | Real-app Chromium shift-selected 10 synthetic results. Mock-only Chromium covers select-page, deselect, and resetting selection on an All-to-Documents mode change. A synthetic API-mocked browser test changes index, MIME, tag, path, size, date, and sort values; each clears selection, requests include the selected filter, Clear filters empties controls, and Back restores URL state without restoring selection. Real-app filter/select-page/mode flows remain incomplete. See the 10-test browser command above. |
+| A13 | Partial | Real-app Chromium shift-selected 10 synthetic results and a fresh pinned-fixture browser run verified selection clears on real sort, index-filter, view, and query changes. The latter observed no Trash commit; the corpus remained unchanged. Mock-only Chromium covers select-page, deselect, and resetting selection on an All-to-Documents mode change. A synthetic API-mocked browser test changes index, MIME, tag, path, size, date, and sort values; each clears selection, requests include the selected filter, Clear filters empties controls, and Back restores URL state without restoring selection. The real-app test did not exercise select-page/deselect in the same run; see the recorded real-app selection reset flow above. |
 | A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
 | A16 | Partial | Synthetic API/filesystem tests confirmed missing and read-only targets are ineligible, while a file disappearing after review receives a per-item refused outcome. A synthetic outside-root sentinel and private Trash remained untouched; no inaccessible real mount was tested. |
