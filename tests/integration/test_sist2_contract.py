@@ -312,6 +312,31 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
             "coast-folder-fixture-010.txt"
         ]
 
+        described = client.post(
+            "/api/search",
+            json={
+                "query": "described",
+                "page_size": 10,
+                "filters": {"index_ids": [fixture_index_id]},
+            },
+            headers=headers,
+        )
+        assert described.status_code == 200
+        item = described.json()["items"][0]
+        file_info = client.get(f"/api/files/{item['ref']}")
+        assert file_info.status_code == 200
+        assert file_info.json()["name"] == "coast-notes.txt"
+        assert file_info.json()["display_path"] == "coast-notes.txt"
+        assert file_info.json()["size_bytes"] == len(EXPECTED_TEXT.encode())
+
+        preview = client.get(f"/api/files/{item['ref']}/preview")
+        assert preview.status_code == 200
+        assert preview.json() == {"kind": "text", "content": EXPECTED_TEXT}
+        download = client.get(f"/api/files/{item['ref']}/download")
+        assert download.status_code == 200
+        assert download.content == EXPECTED_TEXT.encode()
+        assert "attachment" in download.headers["content-disposition"]
+
         sized = client.post(
             "/api/search",
             json={

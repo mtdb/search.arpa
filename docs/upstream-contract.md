@@ -178,8 +178,11 @@ real-HTTP search-after test paged three equal-size records with no duplicate or
 missing names under an unchanged index. Concurrent index mutation remains
 untested. Real app queries also verified an accented `café` phrase and an
 embedded quoted phrase; an unterminated quote safely returned HTTP 200 with no
-results. Generic tag filters and other malformed query cases remain
-unverified. The SQLite backend reports `esVersion: "0.0.0"` and
+results. The 7-test run against the fresh fixture at `127.0.0.1:14096` also
+verified the real app's file metadata response, exact text preview, and
+attachment download bytes for a synthetic text record. Generic tag filters and
+other malformed query cases remain unverified. The SQLite backend reports
+`esVersion: "0.0.0"` and
 `esVersionSupported: false`; this is expected for this backend.
 
 No compatible CLIP model was present (`models: []`), so vector parity,

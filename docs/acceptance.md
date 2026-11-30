@@ -34,7 +34,12 @@ TestClient app used the real upstream adapter to verify the relative `nested`
 path filter, inclusive size/date filters, and all three equal-size results
 across validated search-after cursors. It also verified accented queries and
 queries containing quoted phrases, plus an unterminated quote that returned
-HTTP 200 and no hits.
+HTTP 200 and no hits. A fresh fixture run on `127.0.0.1:14096` passed the same
+7-test suite with an additional real-app check for file metadata, exact text
+preview content, and original-byte download with attachment disposition.
+Before testing, Docker inspection verified the pinned image digest, sole
+synthetic fixture mount, fixture-local HOME/XDG directories, and loopback-only
+port. The fixture container and corpus were removed after the run.
 The test did not use a mock transport.
 The run emitted one Starlette deprecation warning for its `httpx` TestClient
 bridge; no warning was suppressed.
@@ -192,7 +197,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A05 | Partial | Real app/upstream fixture verified index, MIME, relative path, inclusive byte-size, and Unix-second date filters. Tag/PII filtering and other path forms remain unverified. |
 | A06 | Partial | Real app/upstream fixture paged three equal-size records without loss or duplication on an unchanged index. Concurrent-index pagination remains unverified. |
 | A07 | Partial | Browser keyboard search passed; stale-response races and back/forward restoration lack full E2E coverage. |
-| A08 | Partial | R verified original bytes and thumbnail contract; app preview/download routes were exercised. Range and all content types remain unverified. |
+| A08 | Partial | R verified file metadata, exact text preview content, original bytes, and attachment disposition through the real app and pinned fixture; the original/thumbnail contract also passed. Range requests, streaming bounds, and other content types remain unverified. |
 | A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Real sist2-backed and SVG file-preview cases remain unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic unit tests reject missing token IDs and any model output that is not finite and 512-dimensional. No real checkpoint or asset parity test is available. |
