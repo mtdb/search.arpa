@@ -151,6 +151,15 @@ The targeted command
 `SEARCH_ARPA_APP_URL=http://127.0.0.1:18783 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts`
 passed **1 test** after adding this mode-reset assertion.
 
+The mock-only PII filter browser checks ran against a temporary Vite server on
+loopback with every `/api/*` response supplied by Playwright:
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:53472 pnpm --dir frontend exec playwright test tests/e2e/privacy-tags-mock.spec.ts`
+— **2 passed**. The available-tags case offered only the synthetic `pii.email`
+tag (excluding a synthetic non-PII tag) and sent the selected tag in the
+search filter. The absent-tags case displayed that detection coverage is
+unknown and offered no PII-tag options. This is UI evidence with synthetic
+responses; no real PII plugin or tagged sist2 fixture was tested.
+
 The expanded synthetic corpus was also tested in Chromium against the real app.
 Three read-only tests passed for keyboard search, the image gallery, the disabled
 Visual control with Text still available, and the read-only Status panel. Two
@@ -316,7 +325,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Synthetic API tests reject `text/html` and `image/svg+xml` previews without requesting original bytes. Real sist2-backed browser rendering remains unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic unit tests reject missing token IDs and any model output that is not finite and 512-dimensional. No real checkpoint or asset parity test is available. |
-| A12 | Not verified | Synthetic API coverage confirms generic tag-filter mapping, but no PII plugin fixture or present/absent PII-tag coverage has been run. Missing tags must continue to mean unknown detection coverage. |
+| A12 | Partial | Mock-only Chromium verifies the Privacy view offers only present `pii.*` tags, sends a selected PII tag as the search filter, and displays unknown detection coverage when none are available. Generic tag mapping has synthetic API coverage. No real PII plugin or tagged sist2 fixture has been tested. |
 | A13 | Partial | Real-app Chromium shift-selected 10 synthetic results. Mock-only Chromium covers select-page, deselect and resetting selection on an All-to-Documents mode change. Other filter/sort reset paths and real-app select-page/mode coverage remain incomplete. |
 | A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
