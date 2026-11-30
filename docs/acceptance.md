@@ -58,7 +58,7 @@ buffering the whole file in application memory; if an upstream omits its length
 and exceeds the cap mid-transfer, the response is terminated after streaming
 has begun. The fixture was removed after the check.
 
-`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **34
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **35
 passed, 9 skipped**. The skips are opt-in integrations that were not enabled in
 that general run; the real HTTP and Trash checks listed above were run
 separately. `SEARCH_ARPA_APP_URL=http://127.0.0.1:19873 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts tests/e2e/rendering-safety-mock.spec.ts` passed **2 tests** using mocked API responses and Chromium.
@@ -241,7 +241,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A18 | Partial | Synthetic resolver tests reject traversal, symlink ancestors/files, and hard links. No isolated batch test with every outside-root sentinel case. |
 | A19 | Partial | Archive members are identified and refused in code. No actual archive or rewritten-URL fixture was tested. |
 | A20 | Partial | A synthetic API/filesystem test atomically replaced a reviewed file before commit; the operation was refused and the replacement remained intact. Concurrent replacement at the GIO call boundary remains unverified and is a documented race. |
-| A21 | Not verified | No overlapping-index same-entry deduplication fixture. |
+| A21 | Partial | A synthetic two-index API fixture mapped both hits to one real synthetic file; prepare offered one action, real GIO moved it once, and post-Trash search suppressed both hits. The upstream results were mocked; no real sist2 multi-index fixture was used. |
 | A22 | Partial | Journal unit tests recover in-flight work conservatively. No real process crash around the GIO boundary and restart test. |
 | A23 | Pass for tested fixture | T observed the real stale ID before refresh, ran the documented pinned scan/index CLI sequence, restarted sist2, and cleared suppression only after real `/fts/d/{sid}` 404. J also verifies the authenticated status API reports pending counts around a synthetic reconciliation case. |
 | A24 | Partial | Synthetic API test restored a trashed fixture path and verified it reappears. Not repeated through a real sist2 rescan. |

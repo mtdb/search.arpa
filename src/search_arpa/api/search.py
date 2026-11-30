@@ -9,6 +9,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
+from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -17,6 +18,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
 from search_arpa.api.context import ApiContext
+from search_arpa.config import IndexPathMapping
 from search_arpa.providers.sist2 import (
     SearchResult,
     UpstreamError,
@@ -93,14 +95,29 @@ class SearchRoutes:
         journal = self.context.journal
         if journal is None:
             return items, False
-        stale_paths = {
-            (index_id, relative_path)
-            for index_id, relative_path, _ in journal.stale_paths()
-        }
+        stale_candidates: set[Path] = set()
+        for stale_index_id, relative_path, _ in journal.stale_paths():
+            stale_mapping = self.context.mapped_index(
+                info, stale_index_id, require_trash=False
+            )
+            if stale_mapping is None:
+                continue
+            directory, _, filename = relative_path.rpartition("/")
+            try:
+                candidate, normalized_path = mapped_candidate_path(
+                    stale_mapping,
+                    relative_directory=directory,
+                    name=filename,
+                    extension="",
+                )
+            except UnsafeTargetError:
+                continue
+            if normalized_path == relative_path:
+                stale_candidates.add(candidate)
         visible: list[SearchResult] = []
         suppressed = False
         for item in items:
-            if self._is_stale(item, info, session_id, stale_paths):
+            if self._is_stale(item, info, session_id, stale_candidates):
                 suppressed = True
                 continue
             visible.append(item)
@@ -111,7 +128,7 @@ class SearchRoutes:
         item: SearchResult,
         info: dict[str, Any],
         session_id: str,
-        stale_paths: set[tuple[int, str]],
+        stale_candidates: set[Path],
     ) -> bool:
         _, index_id, member, name, extension, path, _, _ = decode_ref(
             item.ref, session_id, self.context.signing_key
@@ -121,9 +138,7 @@ class SearchRoutes:
         mapping = self.context.mapped_index(info, index_id, require_trash=False)
         if mapping is None:
             return False
-        return _candidate_is_missing(
-            mapping, index_id, path, name, extension, stale_paths
-        )
+        return _candidate_is_missing(mapping, path, name, extension, stale_candidates)
 
     async def file_info(self, ref: str, request: Request) -> dict[str, Any]:
         session_id = self.context.require_session(request, csrf=False)
@@ -501,12 +516,11 @@ def _preview_available(item: SearchResult) -> bool:
 
 
 def _candidate_is_missing(
-    mapping: Any,
-    index_id: int,
+    mapping: IndexPathMapping,
     path: str,
     name: str,
     extension: str,
-    stale_paths: set[tuple[int, str]],
+    stale_candidates: set[Path],
 ) -> bool:
     try:
         candidate, relative_path = mapped_candidate_path(
@@ -514,7 +528,9 @@ def _candidate_is_missing(
         )
     except UnsafeTargetError:
         return False
-    if (index_id, relative_path) not in stale_paths:
+    if relative_path != candidate.relative_to(mapping.host_root).as_posix():
+        return False
+    if candidate not in stale_candidates:
         return False
     try:
         candidate.lstat()

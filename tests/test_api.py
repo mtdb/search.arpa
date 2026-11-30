@@ -819,3 +819,159 @@ def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
             assert not target.exists()
     finally:
         note_directory.chmod(0o700)
+
+
+def test_overlapping_synthetic_indexes_trash_one_file_and_suppress_both_hits(
+    local_filesystem_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if shutil.which("gio") is None:
+        pytest.skip("GIO is not installed")
+    if os.getuid() == 0:
+        pytest.skip("Trash integration must run as an unprivileged user")
+
+    tmp_path = local_filesystem_tmp_path
+    (tmp_path / ".search-arpa-synthetic-fixture").touch()
+    root = tmp_path / "mapped-root"
+    note_directory = root / "notes"
+    note_directory.mkdir(parents=True, mode=0o700)
+    target = note_directory / "local-note.txt"
+    target.write_text("Synthetic local note and text.\n", encoding="utf-8")
+    outside = tmp_path / "outside-synthetic-sentinel.txt"
+    outside.write_text("synthetic outside sentinel\n", encoding="utf-8")
+    home = tmp_path / "home"
+    xdg_data_home = tmp_path / "xdg-data"
+    home.mkdir(mode=0o700)
+    xdg_data_home.mkdir(mode=0o700)
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+
+    index_ids = (INDEX_ID, INDEX_ID + 1)
+    hits = []
+    for index_id in index_ids:
+        decimal_id = (index_id << 32) | DOCUMENT_ID
+        hits.append(
+            {
+                "_id": str(decimal_id),
+                "_source": {
+                    "index": index_id,
+                    "name": "local-note",
+                    "extension": "txt",
+                    "path": "notes",
+                    "mime": "text/plain",
+                    "size": 31,
+                    "thumbnail": 0,
+                    "tag": [],
+                },
+                "sort": ["-1.25", str(decimal_id)],
+            }
+        )
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/i":
+            return httpx.Response(
+                200,
+                json={
+                    "version": "4.1.2",
+                    "searchBackend": "sqlite",
+                    "indices": [
+                        {
+                            "id": index_id,
+                            "name": f"synthetic-{index_id}",
+                            "root": "/fixture/corpus/",
+                            "models": [],
+                        }
+                        for index_id in index_ids
+                    ],
+                },
+            )
+        if request.url.path == "/fts/search":
+            return httpx.Response(
+                200,
+                json={
+                    "hits": {"hits": hits},
+                    "aggregations": {"total_count": {"value": len(hits)}},
+                },
+            )
+        if request.url.path.startswith("/fts/d/"):
+            return httpx.Response(
+                200,
+                json={"name": "local-note", "extension": "txt", "path": "notes"},
+            )
+        if request.url.path == "/fts/mimetypes":
+            return httpx.Response(200, json=[])
+        if request.url.path == "/fts/tags":
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+    mappings = [
+        IndexPathMapping(
+            index_id=index_id,
+            upstream_root="/fixture/corpus/",
+            host_root=root,
+            allow_trash=True,
+        )
+        for index_id in index_ids
+    ]
+    config = AppConfig(
+        server=ServerConfig(port=18765, allowed_origins=[APP_ORIGIN]),
+        sist2=Sist2Config(
+            base_url=SIST2_ORIGIN,
+            allowed_origins=[SIST2_ORIGIN],
+        ),
+        filesystem=FilesystemConfig(index_mappings=mappings),
+    )
+    app = create_app(
+        config,
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=httpx.MockTransport(respond),
+        journal_path=tmp_path / "state" / "operations.sqlite3",
+        trash_environment={"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)},
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+        search = await client.post(
+            "/api/search", json={"query": "local"}, headers=headers
+        )
+        assert search.status_code == 200
+        items = search.json()["items"]
+        assert len(items) == 2
+
+        prepared = await client.post(
+            "/api/trash/prepare",
+            json={"refs": [item["ref"] for item in items]},
+            headers=headers,
+        )
+        review = prepared.json()
+        assert prepared.status_code == 200
+        assert review["eligible_count"] == 1
+        assert [item["eligible"] for item in review["items"]] == [True, False]
+        assert "already selected" in review["items"][1]["reason"]
+
+        committed = await client.post(
+            "/api/trash/commit",
+            json={
+                "intent_id": review["intent_id"],
+                "idempotency_key": str(uuid.uuid4()),
+            },
+            headers=headers,
+        )
+        assert committed.status_code == 200
+        operation = await wait_for_completed_operation(
+            client, committed.json()["operation_id"]
+        )
+        assert len(operation["items"]) == 1
+        assert not target.exists()
+        assert_private_trash_contents(xdg_data_home, target)
+
+        stale = await client.post(
+            "/api/search", json={"query": "local"}, headers=headers
+        )
+        assert stale.status_code == 200
+        assert stale.json()["items"] == []
+        assert stale.json()["total"] is None
+        assert stale.json()["warnings"]
+
+    run_api(app, scenario)
+    assert outside.read_text(encoding="utf-8") == "synthetic outside sentinel\n"
