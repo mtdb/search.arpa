@@ -107,6 +107,34 @@ test("discloses registered model metadata while keeping Visual unavailable", asy
   ).toBeVisible();
 });
 
+test("shows the compatibility reason without sending an unsupported search", async ({
+  page,
+}) => {
+  await installDelayedSearch(page, [], false);
+  const searchRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/search") {
+      searchRequests.push(request.url());
+    }
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: "Status" }).click();
+  await expect(
+    page.getByText(
+      "only the tested sist2 version 4.1.2 with SQLite is enabled",
+    ),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Status" }).click();
+
+  const search = page.getByLabel("Search local files");
+  await search.fill("synthetic");
+  await search.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(
+    "only the tested sist2 version 4.1.2 with SQLite is enabled",
+  );
+  expect(searchRequests).toEqual([]);
+});
+
 test("keeps search controls within a 375px viewport", async ({
   page,
 }, testInfo) => {
@@ -192,6 +220,7 @@ async function installDelayedSearch(
     text_encoder_registered: boolean;
     size: number | null;
   }[] = [],
+  lexicalSearch = true,
 ) {
   await page.addInitScript(() => {
     const nativeFetch = window.fetch.bind(window);
@@ -263,20 +292,22 @@ async function installDelayedSearch(
       return route.fulfill({
         json: {
           upstream_reachable: true,
-          compatible: true,
+          compatible: lexicalSearch,
           version: "4.1.2",
           backend: "sqlite",
           indices: [{ id: 1, name: "synthetic" }],
           models,
           features: {
-            lexical_search: true,
+            lexical_search: lexicalSearch,
             thumbnail_preview: true,
             text_preview: true,
             visual_search: false,
             trash: false,
             reconcile: false,
             refresh: false,
-            reason: null,
+            reason: lexicalSearch
+              ? null
+              : "only the tested sist2 version 4.1.2 with SQLite is enabled",
           },
         },
       });

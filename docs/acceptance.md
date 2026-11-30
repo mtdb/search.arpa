@@ -110,6 +110,16 @@ passed against the pinned disposable fixture as recorded above. The narrow
 viewport screenshot showing the complete filter panel was visually inspected
 and removed.
 
+**Unsupported search compatibility state — 2026-11-30:** mock-only Chromium
+supplied a reachable but unsupported compatibility response, entered a query,
+and verified the version/backend reason appears as an alert without an
+`/api/search` request. The complete navigation suite also covered stale
+response handling, Back/Forward state, registered model disclosure, narrow
+layout, and text contrast. It exercised the Vite app shell and synthetic API
+responses; it is not an unsupported real-sist2 integration test. Command:
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:19231 pnpm --dir frontend exec playwright test tests/e2e/search-navigation-mock.spec.ts`
+— **6 passed**.
+
 **Visual compatibility explanation — 2026-11-30:** mock-only Chromium verified
 registered model metadata in Status and the inline Visual compatibility
 explanation in Images mode. A separate 375px viewport run verified that the
@@ -500,7 +510,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 
 | ID | Status | Evidence and remaining scope |
 |---|---|---|
-| A01 | Partial | R verified real `/i` and search; W verified the installed wheel's homepage and assets. Chromium verified empty queries do not request or reveal corpus results and direct `/search` loads the app shell. Other empty/error/capability states remain incompletely browser-tested. |
+| A01 | Partial | R verified real `/i` and search; W verified the installed wheel's homepage and assets. Chromium verified empty queries do not request or reveal corpus results and direct `/search` loads the app shell. Mock-only Chromium also verifies an unsupported compatibility reason appears inline and no lexical request is sent. Other empty/error/capability states remain incompletely browser-tested. |
 | A02 | Partial | R found synthetic content and filename terms; real app browser search previously passed. Snippet matching is verified only for the fixture phrase. |
 | A03 | Pass for tested fixture | The pinned sist2 `4.1.2` SQLite fixture scanned a generated PNG with `--ocr-images --ocr-lang eng`; real `/fts/search` found its synthetic OCR word `orange` with `searchInPath: false` (covered by both recorded real contract runs). PDF OCR remains unverified. |
 | A04 | Partial | Pinned-fixture tests verified `café`, `résumé`, embedded quotes, comma and hyphen punctuation, and an unterminated quote returning no hits through the real app adapter. Other query syntax combinations remain unverified. |

@@ -100,8 +100,20 @@ export function useSearchRequests({
       sort: SearchSort = "relevance",
     ) => {
       const csrf = session?.csrf_token;
-      if (!csrf || !capabilities?.features.lexical_search || !term.trim())
+      if (!csrf || !term.trim()) return;
+      if (!capabilities?.features.lexical_search) {
+        requestVersionRef.current += 1;
+        controllerRef.current?.abort();
+        controllerRef.current = null;
+        setLoading(false);
+        if (capabilities) {
+          setError(
+            capabilities.features.reason ?? "Lexical search is unavailable.",
+          );
+          if (!append) setItems([]);
+        }
         return;
+      }
       const requestVersion = ++requestVersionRef.current;
       controllerRef.current?.abort();
       const controller = new AbortController();
