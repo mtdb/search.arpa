@@ -119,6 +119,13 @@ test("keeps search controls within a 375px viewport", async ({
   await expect(
     page.getByRole("button", { name: "coast-result.txt" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Images", exact: true }).click();
+  await expect(page).toHaveURL(/view=images/);
+  await expect(
+    page.getByText(
+      "Visual search stays disabled until a compatible local encoder, tokenizer, and indexed vectors are verified.",
+    ),
+  ).toBeVisible();
 
   const dimensions = await page.evaluate(() => ({
     viewportWidth: document.documentElement.clientWidth,
