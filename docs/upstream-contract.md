@@ -311,7 +311,27 @@ against image search without thorough in-domain evaluation using a specific,
 fixed class taxonomy. That does not describe this app's open-ended natural
 language search, and no such evaluation has been done. These license and
 evaluation gaps mean no model was downloaded and keep A10 and Visual mode
-disabled. Sources reviewed 2026-11-30: [official sist2 CLIP script
+disabled.
+
+The `sist2-script-clip` `main` branch inspected on 2026-11-30 points `ONNX_URL`
+at a mutable `raw.githubusercontent.com/.../sist2-models/main/...` URL. Its
+`process_batch` writes generated vectors with `Sist2Index.upsert_embedding`
+and commits the index. This is exploratory upstream evidence rather than a
+pinned or runnable test dependency: search.arpa must not fetch that public URL
+during a query, and this implementation did not run the script or modify/open a
+sist2 database. The actual disposable fixture reports `models: []`; no local,
+checksum-pinned encoder/tokenizer pair or fixture-generated vector set is
+available. The only verified upstream route examined here writes directly to
+the index; no supported non-direct-database workflow has been identified to
+create the real vector fixture needed for A10. The reproducible blocker is a
+properly licensed, immutable local encoder/tokenizer pair and a disposable
+sist2 fixture with matching vectors produced through a supported
+non-direct-database workflow. Numerical parity and top-k results must pass
+before Visual search can be enabled. Synthetic runtime and query-builder
+checks do not satisfy that gate. Source observations reviewed on the upstream
+`main` branch are exploratory, not the pinned sist2 4.1.2 HTTP contract.
+
+Sources reviewed 2026-11-30: [official sist2 CLIP script
 README](https://github.com/sist2app/sist2-script-clip/blob/main/README.md),
 [script implementation](https://github.com/sist2app/sist2-script-clip/blob/main/run.py),
 [official sist2 model repository](https://github.com/sist2app/sist2-models),
