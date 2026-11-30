@@ -430,6 +430,14 @@ checkout because the detector did not resolve the temporary snapshot range.
   — **2 passed**. Synthetic `st_dev` metadata for a parent directory and file
   independently verified boundary rejection. This is a unit test with mocked
   device metadata, not a real cross-filesystem mount test.
+- **A16 — synthetic partial-failure matrix:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_trash_failures_are_refused_without_touching_synthetic_outside_data -q`
+  — **8 passed** as UID 1000 with GIO installed. Missing, mode-read-only,
+  mode-inaccessible, directory, FIFO, disappeared-after-review, replaced, and
+  symlinked targets were refused; the outside synthetic sentinel stayed
+  byte-for-byte unchanged and no private Trash was created. Refused paths did
+  not invoke GIO. This does not test permission behavior on a separate or
+  read-only mounted filesystem.
 - **A19 — rewritten index refusal:**
   `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_rewritten_index_cannot_map_to_a_local_trash_target -q`
   — **2 passed**. Synthetic `/i` responses with absolute and path-relative
@@ -566,7 +574,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A13 | Pass for tested fixture | A fresh pinned-fixture browser run exercised individual checkbox, select-page, deselect-all, shift-range across ten visible synthetic records, and resets after real sort, index-filter, view, and query changes. It observed no Trash commit and all files remained unchanged. Mock-only Chromium additionally covers MIME, tag, path, size, date, clear-all, and Back state. See the recorded real-app selection reset flow above. |
 | A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
-| A16 | Partial | Synthetic API/filesystem tests confirmed missing, read-only, and permission-inaccessible targets are ineligible, while a file disappearing after review receives a per-item refused outcome. A synthetic outside-root sentinel and private Trash remained untouched; no inaccessible real mount was tested. |
+| A16 | Pass for tested synthetic path cases | The targeted eight-case API/filesystem matrix ran as unprivileged UID 1000 with GIO installed. Missing, mode-read-only, mode-inaccessible, directory, FIFO, disappeared-after-review, replaced, and symlinked targets were refused; the outside sentinel stayed unchanged and no Trash entry was created. Separate/read-only mount permission behavior remains untested. |
 | A17 | Pass for tested API and GIO fixture paths | Synthetic API tests tamper with a signed file reference and reject it with 404, reject an unknown intent ID with 404, reject an expired intent with 410, and reject a valid intent from another authenticated session with 404; each leaves the marked target unchanged and creates no Trash entry. The real private-GIO API integration test replays a completed request with its original key, rejects a different key with 409, and verifies the private Trash still contains exactly one item. These checks do not cover a full browser attack suite. |
 | A18 | Partial | Synthetic resolver/API tests reject traversal, symlink ancestors/files, hard links, directories, and FIFOs. A unit regression mocks a different `st_dev` on both a parent directory and target file and verifies filesystem-boundary refusal; it does not create a real mount. An API test replaced a selected fixture file with a symlink to an outside synthetic sentinel; commit refused it and preserved the sentinel. Other batch cases and real cross-device mounts remain unverified. |
 | A19 | Partial | A real pinned fixture search returned a synthetic ZIP member with path `synthetic-archive.zip#`; its `/f/{sid}` route served the backing ZIP. The adapter marks the hit as a member, and the opt-in app test verifies preview, download, and Trash preparation are refused while archive bytes remain unchanged. A second pinned fixture returned a real 308 from `/f/{sid}` for a non-empty `rewriteUrl`; the direct probe did not follow its Location. Synthetic API tests reject local Trash mappings for absolute and relative rewrites, while a live empty-`rewriteUrl` fixture probe verifies the normal 4.1.2 mapping metadata. Nested archives and other formats remain unverified. |
