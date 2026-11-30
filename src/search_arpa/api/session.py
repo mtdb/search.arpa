@@ -261,40 +261,49 @@ def _model_list(indices: list[Any]) -> list[dict[str, Any]]:
     models: list[dict[str, Any]] = []
     seen_ids: set[int] = set()
     for index in indices:
-        if not isinstance(index, dict):
-            continue
-        index_models = index.get("models")
-        if not isinstance(index_models, list):
-            continue
-        for model in index_models:
-            if not isinstance(model, dict):
+        for candidate in _index_models(index):
+            model = _model_record(candidate)
+            if model is None:
                 continue
-            model_id = model.get("id")
-            name = model.get("name")
-            model_url = model.get("url")
-            size = model.get("size")
-            if (
-                not isinstance(model_id, int)
-                or isinstance(model_id, bool)
-                or model_id < 0
-                or not isinstance(name, str)
-                or not name.strip()
-                or model_id in seen_ids
-            ):
+            model_id = model["id"]
+            if model_id in seen_ids:
                 continue
             seen_ids.add(model_id)
-            models.append(
-                {
-                    "id": model_id,
-                    "name": name,
-                    "text_encoder_registered": isinstance(model_url, str)
-                    and bool(model_url.strip()),
-                    "size": size
-                    if isinstance(size, int) and not isinstance(size, bool) and size > 0
-                    else None,
-                }
-            )
+            models.append(model)
     return models
+
+
+def _index_models(index: Any) -> list[Any]:
+    if not isinstance(index, dict):
+        return []
+    models = index.get("models")
+    return models if isinstance(models, list) else []
+
+
+def _model_record(candidate: Any) -> dict[str, Any] | None:
+    if not isinstance(candidate, dict):
+        return None
+    model_id = candidate.get("id")
+    if not isinstance(model_id, int) or isinstance(model_id, bool) or model_id < 0:
+        return None
+    name = candidate.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    model_url = candidate.get("url")
+    size = candidate.get("size")
+    return {
+        "id": model_id,
+        "name": name,
+        "text_encoder_registered": isinstance(model_url, str)
+        and bool(model_url.strip()),
+        "size": _positive_integer(size),
+    }
+
+
+def _positive_integer(value: Any) -> int | None:
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        return None
+    return value
 
 
 def _group_records_by_sid(
