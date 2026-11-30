@@ -108,6 +108,46 @@ test("filter changes and browser history clear transient selection", async ({
   }
 });
 
+test("keyboard users can preview, select, and cancel a Trash review", async ({
+  page,
+}) => {
+  const mock = await installSelectionMocks(page);
+  await signInAndSearch(page);
+
+  const title = page.getByRole("button", {
+    name: "synthetic-1.txt",
+    exact: true,
+  });
+  const firstCheckbox = page.getByLabel("Select synthetic-1.txt");
+  await firstCheckbox.focus();
+  await page.keyboard.press("Space");
+  await expect(firstCheckbox).toBeChecked();
+
+  await page.keyboard.press("Tab");
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Enter");
+  const preview = page.getByRole("dialog", { name: "Preview synthetic-1.txt" });
+  await expect(preview).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Close preview" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  await expect(title).toBeFocused();
+
+  const sendToTrash = page.getByRole("button", { name: "Send to Trash" });
+  await sendToTrash.focus();
+  await page.keyboard.press("Enter");
+  const review = page.getByRole("dialog", {
+    name: "Review files to send to Trash",
+  });
+  await expect(review).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(review).toHaveCount(0);
+  await expect(sendToTrash).toBeFocused();
+  expect(mock.commits()).toBe(0);
+});
+
 async function installSelectionMocks(page: Page) {
   const state = {
     authenticated: false,
@@ -169,9 +209,17 @@ async function routeSelectionMock(
     state.filters.push(body.filters ?? {});
     return route.fulfill({ json: searchResponse() });
   }
+  if (path.endsWith("/preview")) {
+    return route.fulfill({
+      json: { kind: "text", content: "synthetic preview content" },
+    });
+  }
   if (path === "/api/trash/prepare") {
-    expect(request.postDataJSON()).toEqual({ refs });
-    return route.fulfill({ json: reviewResponse() });
+    const body = request.postDataJSON() as { refs: string[] };
+    expect(body.refs.length).toBeGreaterThan(0);
+    expect(body.refs.every((ref) => refs.includes(ref))).toBe(true);
+    expect(new Set(body.refs).size).toBe(body.refs.length);
+    return route.fulfill({ json: reviewResponse(body.refs) });
   }
   if (path === "/api/trash/commit") {
     state.commits += 1;
@@ -238,18 +286,18 @@ function searchResponse() {
   };
 }
 
-function reviewResponse() {
+function reviewResponse(reviewRefs: string[] = refs) {
   return {
     intent_id: "synthetic-intent",
     expires_at: Date.now() / 1000 + 60,
-    eligible_count: 3,
-    eligible_bytes: 30,
-    items: refs.map((ref, index) => ({
+    eligible_count: reviewRefs.length,
+    eligible_bytes: reviewRefs.length * 10,
+    items: reviewRefs.map((ref) => ({
       ref,
       index_id: "1",
-      name: `synthetic-${index + 1}.txt`,
-      display_path: `/synthetic/synthetic-${index + 1}.txt`,
-      local_path: `/isolated/synthetic-${index + 1}.txt`,
+      name: `synthetic-${refs.indexOf(ref) + 1}.txt`,
+      display_path: `/synthetic/synthetic-${refs.indexOf(ref) + 1}.txt`,
+      local_path: `/isolated/synthetic-${refs.indexOf(ref) + 1}.txt`,
       size_bytes: 10,
       eligible: true,
       reason: null,
