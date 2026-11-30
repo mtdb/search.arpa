@@ -115,6 +115,18 @@ select:focus-visible {
   height: 18px;
   accent-color: var(--blue);
 }
+.filter-panel input {
+  max-width: 220px;
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 8px;
+  background: white;
+  color: #333;
+}
+.range-filter input {
+  width: 130px;
+}
 .search-form input,
 .login-form input {
   width: 100%;
@@ -317,15 +329,6 @@ select:focus-visible {
   background: white;
   color: #333;
 }
-.filter-panel input {
-  max-width: 220px;
-  min-height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0 8px;
-  background: white;
-  color: #333;
-}
 .range-filter {
   display: flex;
   align-items: end;
@@ -339,9 +342,6 @@ select:focus-visible {
   margin-bottom: 6px;
   color: var(--muted);
   font-size: 12px;
-}
-.range-filter input {
-  width: 130px;
 }
 .status-panel {
   position: absolute;

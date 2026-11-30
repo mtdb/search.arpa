@@ -1,15 +1,9 @@
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { SearchItem, Session } from "./types";
 import { useSearchConnection, useSearchRequests } from "./useSearchBackend";
-import type { SearchFilters, SearchSort } from "./useSearchNavigation";
-import {
-  dateEndEpoch,
-  dateStartEpoch,
-  parseNonNegativeInteger,
-  readSearchUrl,
-  useSearchNavigation,
-} from "./useSearchNavigation";
+import { useSearchFilters } from "./useSearchFilters";
+import { readSearchUrl, useSearchNavigation } from "./useSearchNavigation";
 
 export type SearchView = "all" | "documents" | "images" | "privacy";
 
@@ -30,53 +24,9 @@ export function useSearchController({
   const [query, setQuery] = useState(initial.query);
   const [view, setView] = useState<SearchView>(initial.view);
   const [showFilters, setShowFilters] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState(initial.index);
-  const [selectedMime, setSelectedMime] = useState(initial.mime);
-  const [selectedTags, setSelectedTags] = useState<string[]>(initial.tags);
-  const [selectedSort, setSelectedSort] = useState<SearchSort>(initial.sort);
-  const [selectedPath, setSelectedPath] = useState(initial.path);
-  const [selectedSizeMin, setSelectedSizeMin] = useState(initial.sizeMin);
-  const [selectedSizeMax, setSelectedSizeMax] = useState(initial.sizeMax);
-  const [selectedDateMin, setSelectedDateMin] = useState(initial.dateMin);
-  const [selectedDateMax, setSelectedDateMax] = useState(initial.dateMax);
   const connection = useSearchConnection(session);
-  const filtersFor = useCallback(
-    (
-      targetView: SearchView,
-      mimeOverride = selectedMime,
-      tagOverride = selectedTags,
-      indexOverride = selectedIndex,
-    ): SearchFilters => {
-      const mimeTypes = (connection.facets?.mime_types ?? [])
-        .map((option) => option.mime_type)
-        .filter((mime) => matchesView(mime, targetView));
-      if (mimeOverride) mimeTypes.splice(0, mimeTypes.length, mimeOverride);
-      return {
-        index_ids: indexOverride ? [Number(indexOverride)] : [],
-        mime_types: mimeTypes,
-        tags:
-          targetView === "privacy"
-            ? tagOverride.filter((tag) => tag.startsWith("pii."))
-            : tagOverride,
-        paths: selectedPath ? [selectedPath] : [],
-        size_min: parseNonNegativeInteger(selectedSizeMin),
-        size_max: parseNonNegativeInteger(selectedSizeMax),
-        date_min: dateStartEpoch(selectedDateMin),
-        date_max: dateEndEpoch(selectedDateMax),
-      };
-    },
-    [
-      connection.facets,
-      selectedDateMax,
-      selectedDateMin,
-      selectedIndex,
-      selectedMime,
-      selectedPath,
-      selectedSizeMax,
-      selectedSizeMin,
-      selectedTags,
-    ],
-  );
+  const filters = useSearchFilters(connection.facets, initial);
+  const { filtersFor } = filters;
   const requests = useSearchRequests({
     session,
     capabilities: connection.capabilities,
@@ -96,25 +46,7 @@ export function useSearchController({
     clearSelection,
     setItems,
     setWarnings: requests.setWarnings,
-    filtersFor,
-    selectedIndex,
-    selectedMime,
-    selectedTags,
-    selectedSort,
-    selectedPath,
-    selectedSizeMin,
-    selectedSizeMax,
-    selectedDateMin,
-    selectedDateMax,
-    setSelectedIndex,
-    setSelectedMime,
-    setSelectedTags,
-    setSelectedSort,
-    setSelectedPath,
-    setSelectedSizeMin,
-    setSelectedSizeMax,
-    setSelectedDateMin,
-    setSelectedDateMax,
+    ...filters,
   });
 
   return {
@@ -137,32 +69,8 @@ export function useSearchController({
     setError: requests.setError,
     showFilters,
     setShowFilters,
-    selectedIndex,
-    setSelectedIndex,
-    selectedMime,
-    setSelectedMime,
-    selectedTags,
-    setSelectedTags,
-    selectedSort,
-    setSelectedSort,
-    selectedPath,
-    setSelectedPath,
-    selectedSizeMin,
-    setSelectedSizeMin,
-    selectedSizeMax,
-    setSelectedSizeMax,
-    selectedDateMin,
-    setSelectedDateMin,
-    selectedDateMax,
-    setSelectedDateMax,
-    filtersFor,
+    ...filters,
     performSearch: requests.performSearch,
     launchSearch,
   };
-}
-
-function matchesView(mime: string, view: SearchView): boolean {
-  if (view === "images") return mime.startsWith("image/");
-  if (view === "documents") return !mime.startsWith("image/");
-  return true;
 }

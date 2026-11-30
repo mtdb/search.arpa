@@ -253,19 +253,19 @@ function launchSearch(
   window.history.pushState(
     {},
     "",
-    buildSearchUrl(
-      term,
-      nextView,
+    buildSearchUrl({
+      query: term,
+      view: nextView,
       index,
       mime,
       tags,
       sort,
-      selectedPath,
-      selectedSizeMin,
-      selectedSizeMax,
-      selectedDateMin,
-      selectedDateMax,
-    ),
+      path: selectedPath,
+      sizeMin: selectedSizeMin,
+      sizeMax: selectedSizeMax,
+      dateMin: selectedDateMin,
+      dateMax: selectedDateMax,
+    }),
   );
   setItems([]);
   setWarnings([]);
@@ -300,30 +300,18 @@ function launchSearch(
   );
 }
 
-function buildSearchUrl(
-  query: string,
-  view: SearchView,
-  index: string,
-  mime: string,
-  tags: string[],
-  sort: SearchSort,
-  path: string,
-  sizeMin: string,
-  sizeMax: string,
-  dateMin: string,
-  dateMax: string,
-): string {
-  const params = new URLSearchParams({ q: query });
-  if (view !== "all") params.set("view", view);
-  if (index) params.set("index_id", index);
-  if (mime) params.set("mime_type", mime);
-  for (const tag of tags) params.append("tag", tag);
-  if (sort !== "relevance") params.set("sort", sort);
-  if (path) params.set("path", path);
-  if (sizeMin) params.set("size_min", sizeMin);
-  if (sizeMax) params.set("size_max", sizeMax);
-  if (dateMin) params.set("date_min", dateMin);
-  if (dateMax) params.set("date_max", dateMax);
+function buildSearchUrl(state: SearchUrlState): string {
+  const params = new URLSearchParams({ q: state.query });
+  if (state.view !== "all") params.set("view", state.view);
+  if (state.index) params.set("index_id", state.index);
+  if (state.mime) params.set("mime_type", state.mime);
+  for (const tag of state.tags) params.append("tag", tag);
+  if (state.sort !== "relevance") params.set("sort", state.sort);
+  if (state.path) params.set("path", state.path);
+  if (state.sizeMin) params.set("size_min", state.sizeMin);
+  if (state.sizeMax) params.set("size_max", state.sizeMax);
+  if (state.dateMin) params.set("date_min", state.dateMin);
+  if (state.dateMax) params.set("date_max", state.dateMax);
   return `/search?${params.toString()}`;
 }
 
