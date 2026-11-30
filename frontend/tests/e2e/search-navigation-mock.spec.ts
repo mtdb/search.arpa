@@ -67,7 +67,41 @@ test("browser back and forward restore the query and results", async ({
   ).toBeVisible();
 });
 
-async function installDelayedSearch(page: import("@playwright/test").Page) {
+test("discloses registered model metadata while keeping Visual unavailable", async ({
+  page,
+}) => {
+  await installDelayedSearch(page, [
+    {
+      id: 7,
+      name: "Synthetic CLIP",
+      text_encoder_registered: true,
+      size: 512,
+    },
+  ]);
+  await signIn(page);
+  await page.getByRole("button", { name: "Status" }).click();
+
+  await expect(
+    page.getByText(
+      "Registered models: Synthetic CLIP. Model inference is not verified.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Visual search is disabled pending model compatibility checks.",
+    ),
+  ).toBeVisible();
+});
+
+async function installDelayedSearch(
+  page: import("@playwright/test").Page,
+  models: {
+    id: number;
+    name: string;
+    text_encoder_registered: boolean;
+    size: number | null;
+  }[] = [],
+) {
   await page.addInitScript(() => {
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async (input, init) => {
@@ -142,7 +176,7 @@ async function installDelayedSearch(page: import("@playwright/test").Page) {
           version: "4.1.2",
           backend: "sqlite",
           indices: [{ id: 1, name: "synthetic" }],
-          models: [],
+          models,
           features: {
             lexical_search: true,
             thumbnail_preview: true,
