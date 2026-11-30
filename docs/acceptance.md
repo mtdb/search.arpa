@@ -406,7 +406,7 @@ The wrapper's actual scan/index/reload behavior must be configured and verified
 by the owner; this extension does not upgrade A23 beyond the disposable real
 fixture result above.
 
-On branch `feat/search-arpa-m0` at commit `fe8871c`,
+On branch `feat/search-arpa-m0` at commit `f13c1f0`,
 `PATH=/home/mauricio/.local/share/pnpm/bin:$PATH UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --full --base main`
 passed **11 checks**, including pytest, frontend unit/Biome/TypeScript/build,
 and deterministic RepoWise health, security, and doc-drift. The gate skipped
