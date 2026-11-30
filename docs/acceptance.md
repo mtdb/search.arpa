@@ -430,6 +430,22 @@ checkout because the detector did not resolve the temporary snapshot range.
   — **2 passed**. Synthetic `st_dev` metadata for a parent directory and file
   independently verified boundary rejection. This is a unit test with mocked
   device metadata, not a real cross-filesystem mount test.
+- **A19 — rewritten index refusal:**
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/test_api.py::test_rewritten_index_cannot_map_to_a_local_trash_target -q`
+  — **2 passed**. Synthetic `/i` responses with absolute and path-relative
+  `rewriteUrl` values produced no writable capability or eligible Trash intent;
+  the marked file remained byte-for-byte unchanged and no document lookup or
+  GIO operation occurred. This does not test a real rewritten media response.
+- **A19 — pinned index metadata probe:**
+  `curl --fail --silent --show-error --max-time 5 http://127.0.0.1:14153/i`
+  — HTTP 200 from a separately provisioned sist2 4.1.2 container pinned to
+  `sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99`.
+  Preflight verified the unique container's pinned image, its sole mount at
+  `/fixture` from the marked `/tmp/search-arpa-rewrite-fixture-20261130`, its
+  `127.0.0.1:14153` port binding, and fixture-local HOME/XDG directories. The
+  response reported SQLite, the one synthetic index, root `/fixture/corpus/`,
+  and `rewriteUrl: ""`. This was a real metadata probe, not the broader
+  integration suite or a rewritten-media test.
 - **R — real sist2 contract:**
   `SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14091`
   `SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-reconcile-check`
@@ -543,7 +559,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A16 | Partial | Synthetic API/filesystem tests confirmed missing, read-only, and permission-inaccessible targets are ineligible, while a file disappearing after review receives a per-item refused outcome. A synthetic outside-root sentinel and private Trash remained untouched; no inaccessible real mount was tested. |
 | A17 | Pass for tested API and GIO fixture paths | Synthetic API tests tamper with a signed file reference and reject it with 404, reject an unknown intent ID with 404, reject an expired intent with 410, and reject a valid intent from another authenticated session with 404; each leaves the marked target unchanged and creates no Trash entry. The real private-GIO API integration test replays a completed request with its original key, rejects a different key with 409, and verifies the private Trash still contains exactly one item. These checks do not cover a full browser attack suite. |
 | A18 | Partial | Synthetic resolver/API tests reject traversal, symlink ancestors/files, hard links, directories, and FIFOs. A unit regression mocks a different `st_dev` on both a parent directory and target file and verifies filesystem-boundary refusal; it does not create a real mount. An API test replaced a selected fixture file with a symlink to an outside synthetic sentinel; commit refused it and preserved the sentinel. Other batch cases and real cross-device mounts remain unverified. |
-| A19 | Partial | A real pinned fixture search returned a synthetic ZIP member with path `synthetic-archive.zip#`; its `/f/{sid}` route served the backing ZIP. The adapter now marks the hit as a member, and the opt-in app test verifies preview, download, and Trash preparation are refused while archive bytes remain unchanged. Nested archives, other formats, and rewritten URLs remain unverified. |
+| A19 | Partial | A real pinned fixture search returned a synthetic ZIP member with path `synthetic-archive.zip#`; its `/f/{sid}` route served the backing ZIP. The adapter marks the hit as a member, and the opt-in app test verifies preview, download, and Trash preparation are refused while archive bytes remain unchanged. Synthetic API tests also reject local Trash mappings for non-empty `/i` `rewriteUrl` values. Actual rewritten media responses, nested archives, and other formats remain unverified. |
 | A20 | Partial | A synthetic API/filesystem test atomically replaced a reviewed file before commit; the operation was refused and the replacement remained intact. Concurrent replacement at the GIO call boundary remains unverified and is a documented race. |
 | A21 | Pass for tested fixture | The pinned real sist2 fixture indexed one synthetic file under two indexes. The real app returned both hits, deduplicated prepare to one action, performed one GIO Trash move, preserved an outside sentinel, then suppressed both results. Other overlapping mount aliases remain untested. |
 | A22 | Pass for tested synthetic GIO fixture paths | A child app process was actually terminated after the durable processing marker before GIO and after a real GIO move before the journal outcome. Restart marked both operations unknown, did not retry, and did not claim success. The pre-GIO file remained; the post-GIO file remained as the single private Trash item. Power loss and kernel/storage failures were not tested. |

@@ -62,6 +62,7 @@ def synthetic_transport(
     redirect_thumbnail: bool = False,
     missing_document: bool = False,
     models: list[dict[str, Any]] | None = None,
+    rewrite_url: str | None = None,
 ) -> tuple[httpx.MockTransport, list[dict[str, Any]]]:
     requests: list[dict[str, Any]] = []
 
@@ -87,6 +88,7 @@ def synthetic_transport(
                             "id": INDEX_ID,
                             "name": "synthetic-test-index",
                             "root": "/fixture/corpus/",
+                            "rewriteUrl": rewrite_url,
                             "models": models or [],
                         }
                     ],
@@ -982,6 +984,67 @@ def test_preparing_then_cancelling_trash_leaves_synthetic_file_untouched(
         assert journal.stale_count() == 0
 
     run_api(app, scenario)
+
+
+@pytest.mark.parametrize(
+    "rewrite_url",
+    ["https://synthetic.example/files/", "/rewritten/files/"],
+)
+def test_rewritten_index_cannot_map_to_a_local_trash_target(
+    local_filesystem_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rewrite_url: str,
+) -> None:
+    tmp_path = local_filesystem_tmp_path
+    (tmp_path / ".search-arpa-synthetic-fixture").touch()
+    root = tmp_path / "mapped-root"
+    note_directory = root / "notes"
+    note_directory.mkdir(parents=True, mode=0o700)
+    target = note_directory / "local-note.txt"
+    expected_content = b"Synthetic local note and text.\n"
+    target.write_bytes(expected_content)
+    xdg_data_home = tmp_path / "xdg-data"
+    xdg_data_home.mkdir(mode=0o700)
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+    monkeypatch.setattr(
+        "search_arpa.api.trash.shutil.which", lambda _name: "/usr/bin/gio"
+    )
+
+    transport, requests = synthetic_transport(rewrite_url=rewrite_url)
+    app = create_app(
+        trash_app_config(root),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+        journal_path=tmp_path / "state" / "operations.sqlite3",
+        trash_environment={"HOME": str(tmp_path), "XDG_DATA_HOME": str(xdg_data_home)},
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+        capabilities = await client.get("/api/capabilities")
+        assert capabilities.status_code == 200
+        assert capabilities.json()["features"]["trash"] is False
+        search = await client.post(
+            "/api/search", json={"query": "local"}, headers=headers
+        )
+        assert search.status_code == 200
+        reference = search.json()["items"][0]["ref"]
+        prepared = await client.post(
+            "/api/trash/prepare", json={"refs": [reference]}, headers=headers
+        )
+
+        assert prepared.status_code == 200
+        review = prepared.json()
+        assert review["eligible_count"] == 0
+        assert review["intent_id"] is None
+        assert review["items"][0]["eligible"] is False
+        assert "verified writable path mapping" in review["items"][0]["reason"]
+
+    run_api(app, scenario)
+    assert target.read_bytes() == expected_content
+    assert not (xdg_data_home / "Trash").exists()
+    assert not any(request["path"].startswith("/fts/d/") for request in requests)
 
 
 @pytest.mark.parametrize(

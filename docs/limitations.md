@@ -48,8 +48,10 @@ unmet.
   The adapter checks the magic bytes and returns `image/webp` to the browser.
 - The pinned fixture verified ZIP-member detection through sist2's `#` path
   marker even when `_source.parent` was absent; preview, download, thumbnail and
-  Trash preparation refuse that record. Nested archives, other archive formats,
-  and rewritten-URL responses remain unverified. Upstream redirects are refused.
+  Trash preparation refuse that record. A synthetic API test also verifies that
+  a non-empty `/i` `rewriteUrl` refuses local Trash mapping. Actual rewritten
+  media responses, nested archives, and other archive formats remain
+  unverified. Upstream redirects are refused.
 - Trash is disabled in normal app runs because the full M3 safety acceptance
   set has not passed. The isolated pinned fixture test locally opts in to
   exercise two-stage GIO movement against a private synthetic XDG Trash. There

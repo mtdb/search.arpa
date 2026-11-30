@@ -397,6 +397,12 @@ starting it. The app root must include `.search-arpa-trash-fixture`, a mode-0600
 synthetic bootstrap secret under `state/search.arpa/`, and a private
 `XDG_DATA_HOME`.
 
+Host mappings are refused for an index whose `/i` metadata contains a non-empty
+`rewriteUrl`, even if the configured root matches. This is covered by a
+synthetic API test with both absolute and path-relative rewrite values. It does
+not verify actual rewritten media serving or redirects; upstream redirects
+remain refused, and no rewrite URL is used as filesystem authority.
+
 The API integration check used:
 
 ```sh

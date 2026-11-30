@@ -92,6 +92,10 @@ class ApiContext:
         upstream = self._upstream_index(info, index_id)
         if upstream is None:
             return None
+        if any(
+            upstream.get(key) not in (None, "") for key in ("rewriteUrl", "rewrite_url")
+        ):
+            return None
         root = upstream.get("root")
         if not isinstance(root, str):
             return None

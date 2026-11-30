@@ -52,10 +52,13 @@ separately exposed sist2 UI.
 
 The M3 path resolver rejects unmapped/unsafe file paths, archive members,
 symlinks, hard links, special files, root execution, and group/world-writable
-mapped trees. Prepare re-fetches the upstream document and captures filesystem
-identity; commit consumes a session-bound short-lived intent and idempotency
-key, re-fetches the document, rechecks identity, then invokes GIO's local VFS
-backend with an argv array. This avoids using the desktop session bus and
+mapped trees. Local Trash mappings also refuse indexes with a non-empty
+`rewriteUrl` in `/i`; the upstream may still use rewrite behavior for read-only
+file serving, and the app refuses redirects. Prepare re-fetches the upstream
+document and captures filesystem identity; commit consumes a session-bound
+short-lived intent and idempotency key, re-fetches the document, rechecks
+identity, then invokes GIO's local VFS backend with an argv array. This avoids
+using the desktop session bus and
 refuses filesystems that local GIO cannot Trash. An owner-only journal records
 outcomes and treats interrupted operations as unknown instead of retrying. A
 real isolated integration test covered the

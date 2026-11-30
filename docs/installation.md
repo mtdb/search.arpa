@@ -47,7 +47,9 @@ service. To connect it after installation:
 
    Keep `allow_trash = false` for read-only mapping. Set it to `true` only
    after verifying that the host path is the same trusted, single-user tree
-   that sist2 indexes. Trash uses the Linux desktop's GIO Trash; it does not
+   that sist2 indexes. Trash is refused when `/i` reports a non-empty
+   `rewriteUrl`, because rewritten file serving does not prove a local target
+   identity. Trash uses the Linux desktop's GIO Trash; it does not
    permanently delete files. Never map an archive extraction or a different
    directory merely because the paths look similar. GIO's local backend must
    support Trash on that filesystem; keep both the app's HOME and XDG data
