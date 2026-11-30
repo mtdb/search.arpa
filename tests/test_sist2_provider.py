@@ -11,6 +11,7 @@ from search_arpa.providers.sist2 import (
     Sist2Provider,
     UpstreamError,
     make_sid,
+    normalize_result,
 )
 
 
@@ -45,6 +46,30 @@ def test_archive_member_detection_uses_parent_and_archive_path_marker(
     assert sid == "000004d2.00000007"
     assert found_index_id == index_id
     assert found_archive_member is archive_member
+
+
+def test_modified_date_uses_verified_unix_mtime_sort_value_only() -> None:
+    decimal_id = (1234 << 32) | 7
+    hit = {
+        "_id": str(decimal_id),
+        "_source": {
+            "index": 1234,
+            "name": "synthetic-note",
+            "extension": "txt",
+            "path": "",
+            "mime": "text/plain",
+            "size": 54,
+        },
+        "sort": ["1767225600", str(decimal_id)],
+    }
+
+    sorted_result = normalize_result(
+        hit, "synthetic-session", b"s" * 32, sort_field="mtime"
+    )
+    lexical_result = normalize_result(hit, "synthetic-session", b"s" * 32)
+
+    assert sorted_result.modified_at == "2026-01-01T00:00:00Z"
+    assert lexical_result.modified_at is None
 
 
 @pytest.mark.parametrize(

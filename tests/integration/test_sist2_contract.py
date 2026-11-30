@@ -466,6 +466,38 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
             "tie-c-fixture-777.txt",
         ]
 
+        expected_orders = {
+            "name": ["sort-alpha.txt", "sort-bravo.txt", "sort-charlie.txt"],
+            "modified": ["sort-bravo.txt", "sort-charlie.txt", "sort-alpha.txt"],
+            "size": ["sort-bravo.txt", "sort-charlie.txt", "sort-alpha.txt"],
+        }
+        for sort, expected_names in expected_orders.items():
+            sort_request: dict[str, Any] = {
+                "query": "sort needle 417",
+                "page_size": 2,
+                "sort": sort,
+                "filters": {"index_ids": [fixture_index_id]},
+            }
+            sorted_items: list[dict[str, Any]] = []
+            for _ in range(3):
+                response = client.post(
+                    "/api/search", json=sort_request, headers=headers
+                )
+                assert response.status_code == 200
+                page_data = response.json()
+                sorted_items.extend(page_data["items"])
+                sort_request["cursor"] = page_data["next_cursor"]
+                if page_data["next_cursor"] is None:
+                    break
+            assert [item["name"] for item in sorted_items] == expected_names
+            assert len({item["ref"] for item in sorted_items}) == 3
+            if sort == "modified":
+                assert [item["modified_at"] for item in sorted_items] == [
+                    "2026-01-01T00:00:00Z",
+                    "2025-03-01T00:00:00Z",
+                    "2025-01-01T00:00:00Z",
+                ]
+
 
 def test_real_app_download_forwards_verified_byte_ranges(
     fixture_index_id: int,

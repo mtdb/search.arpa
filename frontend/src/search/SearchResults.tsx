@@ -1,10 +1,12 @@
 import type { SearchItem } from "./types";
 import type { SearchView } from "./useSearchController";
+import type { SearchSort } from "./useSearchNavigation";
 
 interface SearchResultsProps {
   items: SearchItem[];
   selectedItems: SearchItem[];
   view: SearchView;
+  sort: SearchSort;
   total: number | null;
   tagged: boolean;
   loading: boolean;
@@ -21,6 +23,7 @@ interface SearchResultsProps {
   onSelectPage: () => void;
   onClearSelection: () => void;
   onPrepareTrash: () => void;
+  onSort: (value: SearchSort) => void;
   onMore: () => void;
 }
 
@@ -39,13 +42,16 @@ export function SearchResults(props: SearchResultsProps) {
       />
       {!props.loading && props.items.length > 0 && (
         <section className="results" aria-live="polite">
-          <p className="result-count">
-            {props.total === null
-              ? "Results"
-              : `${props.total.toLocaleString()} result${props.total === 1 ? "" : "s"}`}
-            {props.total === null && <span> · total unknown</span>}
-            {props.tagged && <span> · tagged results</span>}
-          </p>
+          <div className="results-toolbar">
+            <p className="result-count">
+              {props.total === null
+                ? "Results"
+                : `${props.total.toLocaleString()} result${props.total === 1 ? "" : "s"}`}
+              {props.total === null && <span> · total unknown</span>}
+              {props.tagged && <span> · tagged results</span>}
+            </p>
+            <SortControl value={props.sort} onChange={props.onSort} />
+          </div>
           {props.trashEnabled && (
             <div className="page-selection">
               <button
@@ -92,6 +98,42 @@ export function SearchResults(props: SearchResultsProps) {
         </section>
       )}
     </>
+  );
+}
+
+function SortControl({
+  value,
+  onChange,
+}: {
+  value: SearchSort;
+  onChange: (value: SearchSort) => void;
+}) {
+  return (
+    <label className="sort-control">
+      Sort
+      <select
+        aria-label="Sort results"
+        value={value}
+        onChange={(event) => {
+          const selected = event.currentTarget.value;
+          if (isSearchSort(selected)) onChange(selected);
+        }}
+      >
+        <option value="relevance">Relevance</option>
+        <option value="name">Name</option>
+        <option value="modified">Newest first</option>
+        <option value="size">Largest first</option>
+      </select>
+    </label>
+  );
+}
+
+function isSearchSort(value: string): value is SearchSort {
+  return (
+    value === "relevance" ||
+    value === "name" ||
+    value === "modified" ||
+    value === "size"
   );
 }
 
@@ -237,6 +279,7 @@ function Metadata({ item }: { item: SearchItem }) {
     item.display_path,
     item.mime_type,
     formatSize(item.size_bytes),
+    formatModifiedDate(item.modified_at),
   ].filter(Boolean);
   return <p className="metadata">{parts.join(" · ")}</p>;
 }
@@ -319,7 +362,14 @@ function ImageResult({ item, onPreview, selected, onToggle }: ResultProps) {
       >
         {item.name}
       </button>
-      <p>{formatSize(item.size_bytes) ?? item.mime_type}</p>
+      <p className="metadata">
+        {[
+          formatSize(item.size_bytes) ?? item.mime_type,
+          formatModifiedDate(item.modified_at),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
     </article>
   );
 }
@@ -368,4 +418,10 @@ function formatSize(value: number | null): string | null {
     unit += 1;
   }
   return `${size.toFixed(size >= 10 ? 0 : 1)} ${units[unit]}`;
+}
+
+function formatModifiedDate(value: string | null): string | null {
+  if (value === null) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? null : date.toLocaleDateString();
 }

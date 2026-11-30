@@ -8,6 +8,7 @@ import type {
   Session,
   TrashReview,
 } from "./types";
+import type { SearchSort } from "./useSearchNavigation";
 
 type ApiError = { detail?: string; message?: string };
 
@@ -82,11 +83,12 @@ export const api = {
     query: string,
     filters: Record<string, unknown>,
     cursor: string | null,
+    sort: SearchSort,
     signal?: AbortSignal,
   ) =>
     request<SearchResponse>("/api/search", csrf, {
       method: "POST",
-      body: JSON.stringify({ query, filters, cursor }),
+      body: JSON.stringify({ query, filters, cursor, sort }),
       signal,
     }),
   preview: (csrf: string, ref: string) =>

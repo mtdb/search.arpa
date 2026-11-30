@@ -41,6 +41,18 @@ Before testing, Docker inspection verified the pinned image digest, sole
 synthetic fixture mount, fixture-local HOME/XDG directories, and loopback-only
 port. The fixture container and corpus were removed after the run.
 The test did not use a mock transport.
+
+**Sort and modified-time contract:** a fresh fixture at `127.0.0.1:14094` used
+the same pinned image digest and only the marked synthetic corpus. Before the
+test, Docker inspection and `/i` verified the digest, sole fixture mount,
+fixture-local HOME/XDG, loopback-only binding, version 4.1.2, SQLite backend,
+and one `synthetic-main` index. Generated files with controlled timestamps
+verified real-app name ascending, newest-first modified, largest-first size,
+and two-page cursor ordering without duplicates. The modified-time cursor
+values were rendered as UTC ISO dates only in that sort mode. Command:
+`SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14094 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-sort-20261130-sist2 SEARCH_ARPA_SIST2_FIXTURE_ROOT=/tmp/search-arpa-sort-fixture.HxfJFb UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run pytest tests/integration/test_sist2_contract.py::test_real_app_filters_and_search_after_preserve_fixture_results -q`
+— **1 passed**, one existing Starlette/httpx deprecation warning. The fixture
+container and synthetic files were removed after verification.
 The run emitted one Starlette deprecation warning for its `httpx` TestClient
 bridge; no warning was suppressed.
 
@@ -336,14 +348,14 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A03 | Pass for tested fixture | The pinned sist2 `4.1.2` SQLite fixture scanned a generated PNG with `--ocr-images --ocr-lang eng`; real `/fts/search` found its synthetic OCR word `orange` with `searchInPath: false` (covered by both recorded real contract runs). PDF OCR remains unverified. |
 | A04 | Partial | Real app/upstream fixture returned the accented term and embedded-quote phrase and safely returned no results for an unterminated quote. Other punctuation, accents, and syntax edge cases remain. |
 | A05 | Partial | Real app/upstream fixture verified index, MIME, relative path, inclusive byte-size, and Unix-second date filters. Synthetic API coverage confirms generic tags map to sist2's `tags` filter; real tag data and other path forms remain unverified. |
-| A06 | Partial | Real app/upstream fixture paged three equal-size records without loss or duplication on an unchanged index. Concurrent-index pagination remains unverified. |
+| A06 | Pass for tested fixture | The pinned real app/upstream fixture paged three equal-size records without loss or duplication, and paged name, newest-first mtime, and largest-first size sorts without duplicate or missing records on an unchanged index. Concurrent-index pagination remains unverified. |
 | A07 | Partial | Synthetic Chromium coverage forces a late response after cancellation and verifies no stale overwrite; Back/Forward restores query and index-filter URL state. Real sist2-backed browser navigation remains unverified. |
 | A08 | Partial | R verified file metadata, exact text preview, original bytes, attachment disposition, normal and suffix ranges through the real app and pinned fixture; unsatisfiable/multi-range requests return 416. The app forwards bounded chunks and rejects an oversized declared length before sending a response. Other content types remain unverified. |
 | A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Synthetic API tests reject `text/html` and `image/svg+xml` previews without requesting original bytes. Real sist2-backed browser rendering remains unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic API tests cover discovery of registered models, URL redaction, duplicate/invalid metadata rejection, and fail-closed Visual capability. Mock-only Chromium verifies registered model status is rendered while Visual remains unavailable. Synthetic unit tests reject missing token IDs and any model output that is not finite and 512-dimensional. No real checkpoint or asset parity test is available. |
 | A12 | Partial | Mock-only Chromium verifies the Privacy view offers only present `pii.*` tags, sends a selected PII tag as the search filter, and displays unknown detection coverage when none are available. Generic tag mapping has synthetic API coverage. No real PII plugin or tagged sist2 fixture has been tested. |
-| A13 | Partial | Real-app Chromium shift-selected 10 synthetic results. Mock-only Chromium covers select-page, deselect and resetting selection on an All-to-Documents mode change. An additional synthetic API-mocked Chromium test changes index, MIME and tag filters, confirming each change clears selection, then uses Back to confirm selection remains clear while URL state restores. Sorting is not implemented as a control; real-app select-page/mode and full reset coverage remain incomplete. Command: `SEARCH_ARPA_APP_URL=http://127.0.0.1:18779 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts --grep 'filter changes and browser history'` — 1 passed against the repository's own Vite process; all API calls were intercepted by the test's synthetic routes. |
+| A13 | Partial | Real-app Chromium shift-selected 10 synthetic results. Mock-only Chromium covers select-page, deselect and resetting selection on an All-to-Documents mode change. A synthetic API-mocked browser test changes index, MIME, tag, and sort values, confirming each change clears selection and sends the sort value. Back restores URL and sort state without restoring transient selection. Real-app select-page/mode and full reset coverage remain incomplete. Command: `SEARCH_ARPA_APP_URL=http://127.0.0.1:18779 pnpm --dir frontend exec playwright test tests/e2e/selection-mock.spec.ts` — **2 passed**. The updated compact results toolbar was inspected in a temporary synthetic screenshot, which was removed afterward. |
 | A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
 | A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
 | A16 | Partial | Synthetic API/filesystem tests confirmed missing and read-only targets are ineligible, while a file disappearing after review receives a per-item refused outcome. A synthetic outside-root sentinel and private Trash remained untouched; no inaccessible real mount was tested. |

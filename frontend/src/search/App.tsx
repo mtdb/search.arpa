@@ -32,6 +32,7 @@ function App() {
     capabilities: search.capabilities,
     query: search.query,
     view: search.view,
+    sort: search.selectedSort,
     reloadIndexStatus: search.reloadIndexStatus,
     performSearch: search.performSearch,
   });

@@ -9,12 +9,15 @@ export type SearchFilters = {
   tags: string[];
 };
 
+export type SearchSort = "relevance" | "name" | "modified" | "size";
+
 export type SearchUrlState = {
   query: string;
   view: SearchView;
   index: string;
   mime: string;
   tags: string[];
+  sort: SearchSort;
 };
 
 type SearchFunction = (
@@ -23,6 +26,7 @@ type SearchFunction = (
   cursor?: string | null,
   append?: boolean,
   filters?: SearchFilters,
+  sort?: SearchSort,
 ) => Promise<void>;
 
 interface SearchNavigationOptions {
@@ -46,9 +50,11 @@ interface SearchNavigationOptions {
   selectedIndex: string;
   selectedMime: string;
   selectedTags: string[];
+  selectedSort: SearchSort;
   setSelectedIndex: Dispatch<SetStateAction<string>>;
   setSelectedMime: Dispatch<SetStateAction<string>>;
   setSelectedTags: Dispatch<SetStateAction<string[]>>;
+  setSelectedSort: Dispatch<SetStateAction<SearchSort>>;
 }
 
 export function useSearchNavigation(options: SearchNavigationOptions) {
@@ -56,8 +62,8 @@ export function useSearchNavigation(options: SearchNavigationOptions) {
   useInitialSearch(options, initialSearchStarted);
   useBrowserHistory(options, initialSearchStarted);
   return useCallback(
-    (nextView: SearchView) =>
-      launchSearch(options, initialSearchStarted, nextView),
+    (nextView: SearchView, sortOverride?: SearchSort) =>
+      launchSearch(options, initialSearchStarted, nextView, sortOverride),
     [options],
   );
 }
@@ -66,7 +72,8 @@ function useInitialSearch(
   options: SearchNavigationOptions,
   started: MutableRefObject<boolean>,
 ) {
-  const { session, capabilities, query, view, performSearch } = options;
+  const { session, capabilities, query, view, selectedSort, performSearch } =
+    options;
   useEffect(() => {
     if (
       started.current ||
@@ -74,8 +81,16 @@ function useInitialSearch(
     )
       return;
     started.current = true;
-    void performSearch(query, view);
-  }, [capabilities, performSearch, query, session, view, started]);
+    void performSearch(query, view, null, false, undefined, selectedSort);
+  }, [
+    capabilities,
+    performSearch,
+    query,
+    selectedSort,
+    session,
+    view,
+    started,
+  ]);
 }
 
 function useBrowserHistory(
@@ -89,6 +104,7 @@ function useBrowserHistory(
     setSelectedIndex,
     setSelectedMime,
     setSelectedTags,
+    setSelectedSort,
     setView,
     clearSelection,
     performSearch,
@@ -102,19 +118,29 @@ function useBrowserHistory(
       setSelectedIndex(next.index);
       setSelectedMime(next.mime);
       setSelectedTags(next.tags);
+      setSelectedSort(next.sort);
       if (!next.query) {
         setItems([]);
         return;
       }
       started.current = true;
-      void performSearch(next.query, next.view, null, false, {
-        index_ids: next.index ? [Number(next.index)] : [],
-        mime_types: next.mime ? [next.mime] : viewMimeTypes(facets, next.view),
-        tags:
-          next.view === "privacy"
-            ? next.tags.filter((tag) => tag.startsWith("pii."))
-            : next.tags,
-      });
+      void performSearch(
+        next.query,
+        next.view,
+        null,
+        false,
+        {
+          index_ids: next.index ? [Number(next.index)] : [],
+          mime_types: next.mime
+            ? [next.mime]
+            : viewMimeTypes(facets, next.view),
+          tags:
+            next.view === "privacy"
+              ? next.tags.filter((tag) => tag.startsWith("pii."))
+              : next.tags,
+        },
+        next.sort,
+      );
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -127,6 +153,7 @@ function useBrowserHistory(
     setSelectedIndex,
     setSelectedMime,
     setSelectedTags,
+    setSelectedSort,
     setView,
     started,
   ]);
@@ -136,6 +163,7 @@ function launchSearch(
   options: SearchNavigationOptions,
   started: MutableRefObject<boolean>,
   nextView: SearchView,
+  sortOverride?: SearchSort,
 ): void {
   const {
     query,
@@ -147,9 +175,11 @@ function launchSearch(
     setSelectedIndex,
     setSelectedMime,
     setSelectedTags,
+    setSelectedSort,
     selectedIndex,
     selectedMime,
     selectedTags,
+    selectedSort,
     filtersFor,
     performSearch,
   } = options;
@@ -160,9 +190,11 @@ function launchSearch(
   const index = nextView === view ? selectedIndex : "";
   const mime = nextView === view ? selectedMime : "";
   const tags = nextView === view ? selectedTags : [];
+  const sort = sortOverride ?? selectedSort;
   if (index) params.set("index_id", index);
   if (mime) params.set("mime_type", mime);
   for (const tag of tags) params.append("tag", tag);
+  if (sort !== "relevance") params.set("sort", sort);
   window.history.pushState({}, "", `/search?${params.toString()}`);
   setItems([]);
   setWarnings([]);
@@ -173,6 +205,7 @@ function launchSearch(
     setSelectedTags([]);
     setSelectedIndex("");
   }
+  if (sortOverride) setSelectedSort(sortOverride);
   setView(nextView);
   started.current = true;
   void performSearch(
@@ -186,6 +219,7 @@ function launchSearch(
       changed ? [] : selectedTags,
       changed ? "" : selectedIndex,
     ),
+    sort,
   );
 }
 
@@ -215,7 +249,14 @@ export function readSearchUrl(): SearchUrlState {
     index: /^\d+$/.test(index) ? index : "",
     mime: params.get("mime_type") ?? "",
     tags: params.getAll("tag"),
+    sort: parseSort(params.get("sort")),
   };
+}
+
+function parseSort(value: string | null): SearchSort {
+  return value === "name" || value === "modified" || value === "size"
+    ? value
+    : "relevance";
 }
 
 function viewMimeTypes(facets: Facets | null, view: SearchView): string[] {

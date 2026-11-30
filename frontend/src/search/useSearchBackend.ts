@@ -10,7 +10,7 @@ import type {
   Session,
 } from "./types";
 import type { SearchView } from "./useSearchController";
-import type { SearchFilters } from "./useSearchNavigation";
+import type { SearchFilters, SearchSort } from "./useSearchNavigation";
 
 export function useSearchConnection(session: Session | null) {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
@@ -97,6 +97,7 @@ export function useSearchRequests({
       cursorValue: string | null = null,
       append = false,
       filterOverride?: SearchFilters,
+      sort: SearchSort = "relevance",
     ) => {
       const csrf = session?.csrf_token;
       if (!csrf || !capabilities?.features.lexical_search || !term.trim())
@@ -113,6 +114,7 @@ export function useSearchRequests({
           term,
           filterOverride ?? filtersFor(view),
           cursorValue,
+          sort,
           controller.signal,
         );
         if (requestVersion !== requestVersionRef.current) return;

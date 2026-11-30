@@ -41,6 +41,12 @@ touch -d @1767225600 "$FIXTURE/corpus/nested/coast-folder-fixture-010.txt"
 printf 'SYNTHETIC TIE FIXTURE: tie-fixture-777 equal-size result.\n' > "$FIXTURE/corpus/tie-a-fixture-777.txt"
 cp "$FIXTURE/corpus/tie-a-fixture-777.txt" "$FIXTURE/corpus/tie-b-fixture-777.txt"
 cp "$FIXTURE/corpus/tie-a-fixture-777.txt" "$FIXTURE/corpus/tie-c-fixture-777.txt"
+printf 'SYNTHETIC SORT FIXTURE: common sort needle 417 alpha.\n' > "$FIXTURE/corpus/sort-alpha.txt"
+printf 'SYNTHETIC SORT FIXTURE: common sort needle 417 bravo with a longer line.\n' > "$FIXTURE/corpus/sort-bravo.txt"
+printf 'SYNTHETIC SORT FIXTURE: common sort needle 417 charlie.\n' > "$FIXTURE/corpus/sort-charlie.txt"
+touch -d @1735689600 "$FIXTURE/corpus/sort-alpha.txt"
+touch -d @1767225600 "$FIXTURE/corpus/sort-bravo.txt"
+touch -d @1740787200 "$FIXTURE/corpus/sort-charlie.txt"
 # Generate synthetic images with ImageMagick; no source photo is used.
 convert -size 640x480 xc:white -fill '#3b82f6' -draw 'rectangle 0,0 319,479' -fill '#f97316' -draw 'rectangle 320,0 639,479' -quality 88 "$FIXTURE/corpus/synthetic-image.jpg"
 convert -size 1600x500 xc:white -fill black -font DejaVu-Sans -pointsize 96 -gravity center -annotate 0 'SYNTHETIC OCR PROOF ORANGE ORBIT 731' "$FIXTURE/corpus/synthetic-ocr-note.png"
@@ -198,6 +204,25 @@ observation from
 [`Sist2SqliteQuery.js`](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e82a6825a8dd353271/sist2-vue/src/Sist2SqliteQuery.js),
 not a tested vector request: the isolated fixture had no model or indexed
 vectors. Search.arpa does not yet send this request or enable Visual mode.
+
+### Sort direction and modified-time metadata
+
+The disposable 4.1.2 fixture verified `name`, `mtime`, and `size` sorting with
+synthetic records. With `sortAsc: true`, name and numeric sorts were ascending;
+with `sortAsc: false`, names and numeric sorts were descending. Search.arpa
+keeps the existing relevance order, requests name ascending, and requests
+modified time and size descending. A result's `_source` did not contain
+`mtime`; when sorting by `mtime`, the first value in its `sort` cursor array
+was the Unix timestamp in seconds. The adapter converts that verified cursor
+value to UTC ISO-8601 for display only in modified-time sort mode. Other modes
+leave `modified_at` null rather than infer a date from the host filesystem or
+an unverified field.
+
+The fixture values `1735689600`, `1740787200`, and `1767225600` produced
+`2025-01-01T00:00:00Z`, `2025-03-01T00:00:00Z`, and `2026-01-01T00:00:00Z`.
+Real-app cursor tests returned all three sort records without duplication and
+in the requested order across two-page results. This verified sorting and
+timestamp behavior applies only to the pinned sist2 4.1.2 SQLite fixture.
 
 No compatible CLIP model was present (`models: []`), so vector parity,
 tokenizer, dimensions, normalization, multilingual quality, and semantic search

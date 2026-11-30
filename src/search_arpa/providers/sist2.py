@@ -10,6 +10,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -32,7 +33,7 @@ class SearchResult:
     display_path: str
     mime_type: str | None
     size_bytes: int | None
-    modified_at: None
+    modified_at: str | None
     snippet: list[dict[str, str]] | None
     tags: list[str]
     thumbnail_available: bool
@@ -328,7 +329,13 @@ def _validate_ref_metadata(
     return name, extension, path, mime, size
 
 
-def normalize_result(hit: dict[str, Any], session_id: str, key: bytes) -> SearchResult:
+def normalize_result(
+    hit: dict[str, Any],
+    session_id: str,
+    key: bytes,
+    *,
+    sort_field: str | None = None,
+) -> SearchResult:
     sid, index_id, archive_member = make_sid(hit)
     source = hit["_source"]
     raw_name = source.get("name")
@@ -348,6 +355,8 @@ def normalize_result(hit: dict[str, Any], session_id: str, key: bytes) -> Search
         if isinstance(value, str):
             snippet = _highlight_segments(_unescape(value))
     tags = source.get("tag", [])
+    raw_sort = hit.get("sort")
+    sort_values = [str(part) for part in raw_sort] if isinstance(raw_sort, list) else []
     return SearchResult(
         ref=encode_ref(
             ReferenceClaims(
@@ -370,7 +379,7 @@ def normalize_result(hit: dict[str, Any], session_id: str, key: bytes) -> Search
         display_path=display_path,
         mime_type=mime if isinstance(mime, str) else None,
         size_bytes=size if isinstance(size, int) else None,
-        modified_at=None,
+        modified_at=_mtime_iso(sort_values, sort_field),
         snippet=snippet,
         tags=[tag for tag in tags if isinstance(tag, str)]
         if isinstance(tags, list)
@@ -378,8 +387,20 @@ def normalize_result(hit: dict[str, Any], session_id: str, key: bytes) -> Search
         thumbnail_available=isinstance(source.get("thumbnail"), int)
         and source.get("thumbnail", 0) > 0,
         archive_member=archive_member,
-        sort=[str(part) for part in hit.get("sort", [])],
+        sort=sort_values,
     )
+
+
+def _mtime_iso(sort_values: list[str], sort_field: str | None) -> str | None:
+    if sort_field != "mtime" or not sort_values:
+        return None
+    try:
+        timestamp = int(sort_values[0])
+        return (
+            datetime.fromtimestamp(timestamp, tz=UTC).isoformat().replace("+00:00", "Z")
+        )
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _unescape(value: Any) -> str:

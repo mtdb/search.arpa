@@ -2,14 +2,23 @@ import { useCallback, useState } from "react";
 import { api } from "./api";
 import type { Capabilities, Session } from "./types";
 import type { SearchView } from "./useSearchController";
+import type { SearchFilters, SearchSort } from "./useSearchNavigation";
 
 interface IndexMaintenanceOptions {
   session: Session | null;
   capabilities: Capabilities | null;
   query: string;
   view: SearchView;
+  sort: SearchSort;
   reloadIndexStatus: () => Promise<void>;
-  performSearch: (query: string, view: SearchView) => Promise<void>;
+  performSearch: (
+    query: string,
+    view: SearchView,
+    cursor?: string | null,
+    append?: boolean,
+    filters?: SearchFilters,
+    sort?: SearchSort,
+  ) => Promise<void>;
 }
 
 export function useIndexMaintenance({
@@ -17,6 +26,7 @@ export function useIndexMaintenance({
   capabilities,
   query,
   view,
+  sort,
   reloadIndexStatus,
   performSearch,
 }: IndexMaintenanceOptions) {
@@ -38,13 +48,22 @@ export function useIndexMaintenance({
           `${result.pending} still pending.`,
       );
       await reloadIndexStatus();
-      if (query.trim()) void performSearch(query, view);
+      if (query.trim())
+        void performSearch(query, view, null, false, undefined, sort);
     } catch (reason) {
       setReconcileNotice(message(reason, "Reconciliation failed."));
     } finally {
       setReconcileBusy(false);
     }
-  }, [performSearch, query, reconcileBusy, reloadIndexStatus, session, view]);
+  }, [
+    performSearch,
+    query,
+    reconcileBusy,
+    reloadIndexStatus,
+    session,
+    sort,
+    view,
+  ]);
 
   const refresh = useCallback(async () => {
     const csrf = session?.csrf_token;
@@ -56,7 +75,8 @@ export function useIndexMaintenance({
       const message = await refreshNoticeText(csrf, capabilities);
       await reloadIndexStatus();
       setRefreshNotice(message);
-      if (query.trim()) void performSearch(query, view);
+      if (query.trim())
+        void performSearch(query, view, null, false, undefined, sort);
     } catch (reason) {
       setRefreshNotice(message(reason, "Refresh failed."));
     } finally {
@@ -69,6 +89,7 @@ export function useIndexMaintenance({
     refreshBusy,
     reloadIndexStatus,
     session,
+    sort,
     view,
   ]);
 

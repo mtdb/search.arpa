@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useRef, useState } from "react";
 import type { SearchItem, Session } from "./types";
 import { useSearchConnection, useSearchRequests } from "./useSearchBackend";
-import type { SearchFilters } from "./useSearchNavigation";
+import type { SearchFilters, SearchSort } from "./useSearchNavigation";
 import { readSearchUrl, useSearchNavigation } from "./useSearchNavigation";
 
 export type SearchView = "all" | "documents" | "images" | "privacy";
@@ -27,6 +27,7 @@ export function useSearchController({
   const [selectedIndex, setSelectedIndex] = useState(initial.index);
   const [selectedMime, setSelectedMime] = useState(initial.mime);
   const [selectedTags, setSelectedTags] = useState<string[]>(initial.tags);
+  const [selectedSort, setSelectedSort] = useState<SearchSort>(initial.sort);
   const connection = useSearchConnection(session);
   const filtersFor = useCallback(
     (
@@ -73,9 +74,11 @@ export function useSearchController({
     selectedIndex,
     selectedMime,
     selectedTags,
+    selectedSort,
     setSelectedIndex,
     setSelectedMime,
     setSelectedTags,
+    setSelectedSort,
   });
 
   return {
@@ -104,6 +107,8 @@ export function useSearchController({
     setSelectedMime,
     selectedTags,
     setSelectedTags,
+    selectedSort,
+    setSelectedSort,
     filtersFor,
     performSearch: requests.performSearch,
     launchSearch,

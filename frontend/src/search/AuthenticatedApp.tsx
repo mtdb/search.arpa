@@ -146,6 +146,7 @@ export function AuthenticatedApp({
             items={items}
             selectedItems={selection.selectedItems}
             view={view}
+            sort={search.selectedSort}
             total={search.total}
             tagged={currentFilters.tags.length > 0}
             loading={search.loading}
@@ -162,8 +163,16 @@ export function AuthenticatedApp({
             onSelectPage={selection.selectCurrentPage}
             onClearSelection={selection.clearSelection}
             onPrepareTrash={prepareTrash}
+            onSort={(value) => search.launchSearch(view, value)}
             onMore={() =>
-              void search.performSearch(query, view, search.cursor, true)
+              void search.performSearch(
+                query,
+                view,
+                search.cursor,
+                true,
+                undefined,
+                search.selectedSort,
+              )
             }
           />
         )}

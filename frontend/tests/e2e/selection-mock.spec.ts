@@ -16,7 +16,7 @@ test("mocked selection clears and cancelling review never commits Trash", async 
 test("filter changes and browser history clear transient selection", async ({
   page,
 }) => {
-  await installSelectionMocks(page);
+  const mock = await installSelectionMocks(page);
   await signInAndSearch(page);
 
   const checkboxes = selectableFiles(page);
@@ -44,23 +44,31 @@ test("filter changes and browser history clear transient selection", async ({
   await expect(page).toHaveURL(/tag=synthetic.tag/);
 
   await selectPage.click();
+  await page.getByLabel("Sort results").selectOption("modified");
+  await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await expect(page).toHaveURL(/sort=modified/);
+  await expect.poll(() => mock.sorts().at(-1)).toBe("modified");
+
+  await selectPage.click();
   await expect(page.getByLabel("Selected files")).toContainText("3 selected");
   await page.goBack();
   await expect(page.getByLabel("Selected files")).toHaveCount(0);
+  await expect(page.getByLabel("Sort results")).toHaveValue("relevance");
+  await expect(page).toHaveURL(/tag=synthetic.tag/);
   for (let index = 0; index < 3; index += 1) {
     await expect(checkboxes.nth(index)).not.toBeChecked();
   }
 });
 
 async function installSelectionMocks(page: Page) {
-  const state = { authenticated: false, commits: 0 };
+  const state = { authenticated: false, commits: 0, sorts: [] as string[] };
   await page.route("**/api/**", (route) => routeSelectionMock(route, state));
-  return { commits: () => state.commits };
+  return { commits: () => state.commits, sorts: () => state.sorts };
 }
 
 async function routeSelectionMock(
   route: Route,
-  state: { authenticated: boolean; commits: number },
+  state: { authenticated: boolean; commits: number; sorts: string[] },
 ) {
   const request = route.request();
   const path = new URL(request.url()).pathname;
@@ -91,6 +99,7 @@ async function routeSelectionMock(
     });
   }
   if (path === "/api/search") {
+    state.sorts.push(String(request.postDataJSON().sort ?? "relevance"));
     return route.fulfill({ json: searchResponse() });
   }
   if (path === "/api/trash/prepare") {

@@ -70,7 +70,13 @@ class SearchRoutes:
         response = await self.context.provider.search(upstream)
         hits = _search_hits(response)
         results = [
-            normalize_result(hit, session_id, self.context.signing_key) for hit in hits
+            normalize_result(
+                hit,
+                session_id,
+                self.context.signing_key,
+                sort_field=SEARCH_SORTS[data.sort],
+            )
+            for hit in hits
         ]
         items, suppressed = self._suppress_stale(results, info, session_id)
         return _search_response(
@@ -349,6 +355,10 @@ def build_search_body(
         "highlight": True,
         "highlightContextSize": 100,
     }
+    if data.sort == "name":
+        body["sortAsc"] = True
+    elif data.sort in {"modified", "size"}:
+        body["sortAsc"] = False
     if data.cursor is None:
         body["fetchAggregations"] = True
     else:

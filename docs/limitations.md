@@ -10,6 +10,11 @@ unmet.
   not implemented. The app disables search for other versions/backends.
 - Text search, SQLite MIME/tag facets, one-page cursors, document metadata,
   bounded text preview, downloads, and image thumbnails are implemented.
+- Search results expose the fixture-verified relevance, name, newest-first
+  modified-time, and largest-first size sorts. Sort state is reflected in the
+  URL and changing it clears selection. sist2 4.1.2 omits `mtime` from the
+  normal search source; the app displays a modified date only when the
+  verified `mtime` cursor value is available in modified-time sort mode.
 - Images use lexical filtering and a gallery. Visual mode is disabled because
   the fixture reported `models: []`; no encoder or tokenizer was verified.
   Capability discovery now mirrors upstream's `/i` `indices[].models` list,
