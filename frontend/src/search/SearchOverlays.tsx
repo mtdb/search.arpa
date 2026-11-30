@@ -4,6 +4,7 @@ import type { Operation, Preview, SearchItem, TrashReview } from "./types";
 
 interface SearchOverlaysProps {
   returnFocusTarget: HTMLElement | null;
+  fallbackFocusTarget: HTMLElement | null;
   preview: { item: SearchItem; data: Preview } | null;
   trashReview: TrashReview | null;
   trashOperation: Operation | null;
@@ -25,6 +26,7 @@ export function SearchOverlays(props: SearchOverlaysProps) {
         <PreviewDialog
           preview={props.preview}
           returnFocusTarget={props.returnFocusTarget}
+          fallbackFocusTarget={props.fallbackFocusTarget}
           onClose={props.onClosePreview}
         />
       )}
@@ -33,6 +35,7 @@ export function SearchOverlays(props: SearchOverlaysProps) {
           review={props.trashReview}
           operation={props.trashOperation}
           returnFocusTarget={props.returnFocusTarget}
+          fallbackFocusTarget={props.fallbackFocusTarget}
           busy={props.busy}
           onClose={props.onCloseTrash}
           onConfirm={props.onConfirmTrash}
@@ -66,13 +69,19 @@ export function SearchOverlays(props: SearchOverlaysProps) {
 function PreviewDialog({
   preview,
   returnFocusTarget,
+  fallbackFocusTarget,
   onClose,
 }: {
   preview: { item: SearchItem; data: Preview };
   returnFocusTarget: HTMLElement | null;
+  fallbackFocusTarget: HTMLElement | null;
   onClose: () => void;
 }) {
-  const { dialogRef, onKeyDown } = useDialogFocus(onClose, returnFocusTarget);
+  const { dialogRef, onKeyDown } = useDialogFocus(
+    onClose,
+    returnFocusTarget,
+    fallbackFocusTarget,
+  );
   return (
     <div className="dialog-backdrop">
       <section
@@ -124,6 +133,7 @@ function TrashDialog({
   review,
   operation,
   returnFocusTarget,
+  fallbackFocusTarget,
   busy,
   onClose,
   onConfirm,
@@ -131,11 +141,16 @@ function TrashDialog({
   review: TrashReview;
   operation: Operation | null;
   returnFocusTarget: HTMLElement | null;
+  fallbackFocusTarget: HTMLElement | null;
   busy: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const { dialogRef, onKeyDown } = useDialogFocus(onClose, returnFocusTarget);
+  const { dialogRef, onKeyDown } = useDialogFocus(
+    onClose,
+    returnFocusTarget,
+    fallbackFocusTarget,
+  );
   return (
     <div className="dialog-backdrop">
       <section
@@ -195,6 +210,7 @@ function TrashDialog({
 function useDialogFocus(
   onClose: () => void,
   returnFocusTarget: HTMLElement | null,
+  fallbackFocusTarget: HTMLElement | null,
 ) {
   const dialogRef = useRef<HTMLElement>(null);
 
@@ -208,8 +224,14 @@ function useDialogFocus(
     if (!dialog) return;
     const firstFocusable = getDialogFocusableElements(dialog)[0];
     (firstFocusable ?? dialog).focus();
-    return () => previousFocus?.focus();
-  }, [returnFocusTarget]);
+    return () => {
+      if (previousFocus?.isConnected && !previousFocus.matches(":disabled")) {
+        previousFocus.focus();
+      } else {
+        fallbackFocusTarget?.focus();
+      }
+    };
+  }, [fallbackFocusTarget, returnFocusTarget]);
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
     const dialog = dialogRef.current;

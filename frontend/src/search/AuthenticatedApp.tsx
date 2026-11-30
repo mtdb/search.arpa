@@ -176,6 +176,7 @@ export function AuthenticatedApp({
 
       <SearchOverlays
         returnFocusTarget={overlayReturnFocusRef.current}
+        fallbackFocusTarget={inputRef.current}
         preview={preview.preview}
         trashReview={trash.trashReview}
         trashOperation={trash.trashOperation}
