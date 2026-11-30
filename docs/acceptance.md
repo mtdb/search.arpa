@@ -96,6 +96,21 @@ UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy \
 uv run pytest tests/integration/test_sist2_contract.py::test_real_archive_member_is_never_previewed_downloaded_or_trashed -q
 ```
 
+**Warm lexical-search benchmark:** a separately generated 200-file synthetic
+corpus was indexed in a fresh fixture of the same pinned sist2 4.1.2 image.
+Docker inspection verified its digest, sole marked mount, loopback-only port
+`127.0.0.1:14098`, and fixture-local HOME/XDG directories before `/i` or
+search requests. An isolated search.arpa app ran on `127.0.0.1:14100` with a
+synthetic login secret. Five warmups per path and 50 paired samples queried
+`benchmarkneedle821`; both direct sist2 `/fts/search` and authenticated app
+`/api/search` returned the same single synthetic record. Results: direct p50 /
+p95 **0.845 / 0.990 ms**; app p50 / p95 **3.350 / 3.823 ms**; paired app-minus-
+direct median / p95 **2.495 / 2.947 ms**. The executed command was
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_PROJECT_ENVIRONMENT=/home/mauricio/Projects/search_arpa/.venv UV_LINK_MODE=copy uv run --offline python /tmp/search-arpa-benchmark.py "$PWD/.fixture-benchmark-q2RRSB"`.
+That temporary script and the fixture were removed after the run. This is a
+small warm smoke benchmark, not evidence for the implementation-spec targets;
+the test method and limitations are recorded in [benchmarks.md](benchmarks.md).
+
 `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest -q` passed with **43
 passed, 11 skipped**. The skips are opt-in integrations that were not enabled in
 that general run; the real HTTP and Trash checks listed above were run

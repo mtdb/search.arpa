@@ -48,7 +48,10 @@ unmet.
   lifecycle acceptance are not implemented.
 - The current configured compatibility version and default endpoint are
   examples only. The owner's service has not been accessed.
-- No release performance measurements were made. See [benchmarks](benchmarks.md).
+- A 200-file synthetic warm lexical-search smoke benchmark is recorded in
+  [benchmarks](benchmarks.md). It does not establish the spec's performance
+  targets; cold start, memory, representative corpus, thumbnails, batch, and
+  visual-search measurements remain outstanding.
 - No project license has been selected; independent distribution still needs a
   licensing decision and review.
 
