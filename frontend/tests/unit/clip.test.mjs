@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inferClipText } from "../../src/search/clip-inference-core.ts";
-import { encodeClipText } from "../../src/search/clip-tokenizer.ts";
+import {
+  encodeClipText,
+  parseClipTokenizer,
+} from "../../src/search/clip-tokenizer.ts";
 import {
   ClipVectorError,
   extractClipEmbedding,
@@ -42,6 +45,41 @@ test("uses OpenAI CLIP's byte map for UTF-8 bytes outside visible ranges", () =>
   const tokens = encodeClipText("í", accentedTokenizer);
 
   assert.deepEqual(Array.from(tokens.slice(0, 4)), [49_406, 8, 9, 49_407]);
+});
+
+test("parses a synthetic Hugging Face BPE tokenizer into ranked merges", () => {
+  const parsed = parseClipTokenizer({
+    model: {
+      type: "BPE",
+      end_of_word_suffix: "</w>",
+      vocab: {
+        a: 0,
+        "b</w>": 1,
+        "ab</w>": 2,
+        "<|startoftext|>": 49_406,
+        "<|endoftext|>": 49_407,
+      },
+      merges: ["a b</w>"],
+    },
+  });
+
+  const tokens = encodeClipText("ab", parsed);
+  assert.deepEqual(Array.from(tokens.slice(0, 3)), [49_406, 2, 49_407]);
+});
+
+test("rejects tokenizers with a mismatched CLIP end token", () => {
+  assert.throws(
+    () =>
+      parseClipTokenizer({
+        model: {
+          type: "BPE",
+          end_of_word_suffix: "</w>",
+          vocab: { "<|startoftext|>": 49_406, "<|endoftext|>": 2 },
+          merges: ["a b"],
+        },
+      }),
+    /tokenizer is incompatible/,
+  );
 });
 
 test("adds end token after truncating the content to 76 positions", () => {

@@ -275,8 +275,14 @@ Comparing the independent TypeScript byte encoder with OpenAI CLIP's published
 uses `í` (UTF-8 bytes `0xC3 0xAD`) and a synthetic vocabulary to check the
 resulting token IDs. This verifies this byte-map edge case only. It does not
 verify the full BPE vocabulary/ranks, upstream ONNX graph, vector normalization,
-or indexed-vector parity. Reference: [OpenAI CLIP tokenizer source](https://raw.githubusercontent.com/openai/CLIP/main/clip/simple_tokenizer.py)
-and [repository MIT license](https://raw.githubusercontent.com/openai/CLIP/main/LICENSE).
+or indexed-vector parity. The adapter now also parses the Hugging Face BPE
+`model.vocab` and `model.merges` structure into bounded rank data and rejects
+missing CLIP special-token IDs. Synthetic JSON tests cover that parser and one
+merge; no upstream tokenizer asset has been loaded. Merge pairs are keyed by a
+JSON tuple to avoid delimiter collisions. References: [OpenAI CLIP tokenizer
+source](https://raw.githubusercontent.com/openai/CLIP/main/clip/simple_tokenizer.py),
+[repository MIT license](https://raw.githubusercontent.com/openai/CLIP/main/LICENSE),
+and the [OpenAI CLIP tokenizer file at a pinned revision](https://huggingface.co/openai/clip-vit-base-patch32/blob/4cc56155249b33c56cf4c00db1cb66c4462cd17a/tokenizer.json).
 
 Additional upstream review confirmed that the official CLIP user-script README
 calls `ViT-B/32` the only variant with a published ONNX text encoder and that
