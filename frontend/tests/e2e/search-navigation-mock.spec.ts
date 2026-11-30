@@ -1,0 +1,176 @@
+import { expect, test } from "@playwright/test";
+
+test("late search responses cannot replace the latest query", async ({
+  page,
+}) => {
+  await installDelayedSearch(page);
+  await signIn(page);
+  const search = page.getByLabel("Search local files");
+  await search.fill("first");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/q=first/);
+  await search.fill("second");
+  await search.press("Enter");
+
+  await expect(
+    page.getByRole("button", { name: "second-result.txt" }),
+  ).toBeVisible();
+  await expect(page.getByText("first-result.txt", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("status")).toHaveCount(0);
+  await page.waitForTimeout(700);
+  await expect(
+    page.getByRole("button", { name: "second-result.txt" }),
+  ).toBeVisible();
+  await expect(page.getByText("first-result.txt", { exact: true })).toHaveCount(
+    0,
+  );
+});
+
+test("browser back and forward restore the query and results", async ({
+  page,
+}) => {
+  await installDelayedSearch(page);
+  await signIn(page);
+  const search = page.getByLabel("Search local files");
+  await search.fill("first");
+  await search.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "first-result.txt" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByLabel("Index").selectOption({ label: "synthetic" });
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/index_id=1/);
+
+  await search.fill("second");
+  await search.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "second-result.txt" }),
+  ).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/q=first/);
+  await expect(search).toHaveValue("first");
+  await expect(page.getByLabel("Index")).toHaveValue("1");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "first-result.txt" }),
+  ).toBeVisible();
+
+  await page.goForward();
+  await expect(page).toHaveURL(/q=second/);
+  await expect(search).toHaveValue("second");
+  await expect(
+    page.getByRole("button", { name: "second-result.txt" }),
+  ).toBeVisible();
+});
+
+async function installDelayedSearch(page: import("@playwright/test").Page) {
+  await page.addInitScript(() => {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = new URL(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input
+            : input.url,
+        window.location.href,
+      );
+      if (url.pathname !== "/api/search") return nativeFetch(input, init);
+
+      const payload = JSON.parse(String(init?.body ?? "{}")) as {
+        query?: string;
+      };
+      await new Promise((resolve) =>
+        window.setTimeout(resolve, payload.query === "first" ? 500 : 20),
+      );
+      const query = payload.query ?? "";
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              ref: `synthetic:${query}`,
+              index_id: "1",
+              name: `${query}-result.txt`,
+              display_path: `${query}-result.txt`,
+              mime_type: "text/plain",
+              size_bytes: 12,
+              modified_at: null,
+              snippet: null,
+              tags: [],
+              thumbnail_available: false,
+              archive_member: false,
+              thumbnail_url: null,
+              actions: { preview: true, download: true, trash: false },
+            },
+          ],
+          next_cursor: null,
+          total: 1,
+          total_relation: "eq",
+          warnings: [],
+        }),
+        {
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    };
+  });
+
+  let authenticated = false;
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/session") {
+      return route.fulfill({
+        json: {
+          authenticated,
+          csrf_token: authenticated ? "synthetic-csrf" : null,
+        },
+      });
+    }
+    if (path === "/api/login") {
+      authenticated = true;
+      return route.fulfill({ json: { authenticated: true } });
+    }
+    if (path === "/api/capabilities") {
+      return route.fulfill({
+        json: {
+          upstream_reachable: true,
+          compatible: true,
+          version: "4.1.2",
+          backend: "sqlite",
+          indices: [{ id: 1, name: "synthetic" }],
+          models: [],
+          features: {
+            lexical_search: true,
+            thumbnail_preview: true,
+            text_preview: true,
+            visual_search: false,
+            trash: false,
+            reconcile: false,
+            refresh: false,
+            reason: null,
+          },
+        },
+      });
+    }
+    if (path === "/api/facets") {
+      return route.fulfill({ json: { mime_types: [], tags: [] } });
+    }
+    if (path === "/api/index/status") {
+      return route.fulfill({
+        json: { pending_reconciliation: 0, refresh_available: false },
+      });
+    }
+    return route.fulfill({ status: 404, json: { detail: "unexpected route" } });
+  });
+}
+
+async function signIn(page: import("@playwright/test").Page) {
+  await page.goto("/");
+  await page.getByLabel("Local sign-in secret").fill("synthetic-only");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel("Search local files").waitFor();
+}

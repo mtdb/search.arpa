@@ -80,6 +80,15 @@ export function useSearchRequests({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const requestVersionRef = useRef(0);
+
+  useEffect(
+    () => () => {
+      requestVersionRef.current += 1;
+      controllerRef.current?.abort();
+    },
+    [],
+  );
 
   const performSearch = useCallback(
     async (
@@ -92,6 +101,7 @@ export function useSearchRequests({
       const csrf = session?.csrf_token;
       if (!csrf || !capabilities?.features.lexical_search || !term.trim())
         return;
+      const requestVersion = ++requestVersionRef.current;
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -105,16 +115,18 @@ export function useSearchRequests({
           cursorValue,
           controller.signal,
         );
+        if (requestVersion !== requestVersionRef.current) return;
         applySearchResponse(result, append, setItems, resetSelectionAnchor);
         setWarnings(result.warnings);
         setTotal((previous) => (append ? previous : result.total));
         setCursor(result.next_cursor);
       } catch (reason) {
-        if (isAbort(reason)) return;
+        if (isAbort(reason) || requestVersion !== requestVersionRef.current)
+          return;
         setError(toErrorMessage(reason, "Search failed."));
         if (!append) setItems([]);
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (requestVersion === requestVersionRef.current) setLoading(false);
       }
     },
     [capabilities, filtersFor, resetSelectionAnchor, session, setItems],

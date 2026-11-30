@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import type { SearchItem, Session } from "./types";
 import { useSearchConnection, useSearchRequests } from "./useSearchBackend";
 import type { SearchFilters } from "./useSearchNavigation";
-import { useSearchNavigation } from "./useSearchNavigation";
+import { readSearchUrl, useSearchNavigation } from "./useSearchNavigation";
 
 export type SearchView = "all" | "documents" | "images" | "privacy";
 
@@ -14,31 +14,19 @@ interface SearchControllerOptions {
   resetSelectionAnchor: () => void;
 }
 
-function readUrl(): { query: string; view: SearchView } {
-  const params = new URLSearchParams(window.location.search);
-  const view = params.get("view");
-  return {
-    query: params.get("q") ?? "",
-    view:
-      view === "images" || view === "documents" || view === "privacy"
-        ? view
-        : "all",
-  };
-}
-
 export function useSearchController({
   session,
   setItems,
   clearSelection,
   resetSelectionAnchor,
 }: SearchControllerOptions) {
-  const initial = useRef(readUrl()).current;
+  const initial = useRef(readSearchUrl()).current;
   const [query, setQuery] = useState(initial.query);
   const [view, setView] = useState<SearchView>(initial.view);
   const [showFilters, setShowFilters] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState("");
-  const [selectedMime, setSelectedMime] = useState("");
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [selectedIndex, setSelectedIndex] = useState(initial.index);
+  const [selectedMime, setSelectedMime] = useState(initial.mime);
+  const [selectedTags, setSelectedTags] = useState<string[]>(initial.tags);
   const connection = useSearchConnection(session);
   const filtersFor = useCallback(
     (

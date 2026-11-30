@@ -67,6 +67,14 @@ app captured and visually checked the search results and image gallery, then
 removed its temporary test and screenshots. The generated JPEG and OCR PNG
 displayed, and CLIP visual search was disabled because `/i` reported no models.
 
+The synthetic Chromium test
+`SEARCH_ARPA_APP_URL=http://127.0.0.1:18782 pnpm --dir frontend exec playwright test tests/e2e/search-navigation-mock.spec.ts`
+passed **2 tests**. Its delayed search transport deliberately ignores abort so
+the older response completes after the newer one; it confirmed the old result
+does not replace the current result. The second test checked Back/Forward
+restores the query and selected index filter. These are frontend state tests
+with synthetic API responses, not real sist2-backed browser tests.
+
 The expanded synthetic corpus was also tested in Chromium against the real app.
 Three read-only tests passed for keyboard search, the image gallery, the disabled
 Visual control with Text still available, and the read-only Status panel. Two
@@ -196,7 +204,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A04 | Partial | Real app/upstream fixture returned the accented term and embedded-quote phrase and safely returned no results for an unterminated quote. Other punctuation, accents, and syntax edge cases remain. |
 | A05 | Partial | Real app/upstream fixture verified index, MIME, relative path, inclusive byte-size, and Unix-second date filters. Tag/PII filtering and other path forms remain unverified. |
 | A06 | Partial | Real app/upstream fixture paged three equal-size records without loss or duplication on an unchanged index. Concurrent-index pagination remains unverified. |
-| A07 | Partial | Browser keyboard search passed; stale-response races and back/forward restoration lack full E2E coverage. |
+| A07 | Partial | Synthetic Chromium coverage forces a late response after cancellation and verifies no stale overwrite; Back/Forward restores query and index-filter URL state. Real sist2-backed browser navigation remains unverified. |
 | A08 | Partial | R verified file metadata, exact text preview content, original bytes, and attachment disposition through the real app and pinned fixture; the original/thumbnail contract also passed. Range requests, streaming bounds, and other content types remain unverified. |
 | A09 | Partial | X passed a mock-only Chromium payload check for names, paths, snippets, tags and preview text, with no injected elements or execution. Real sist2-backed and SVG file-preview cases remain unverified. |
 | A10 | Blocked | Fixture `/i` reported `models: []`. No compatible checkpoint, tokenizer assets, vector data, parity, or semantic top-k test. Visual search stays disabled. |

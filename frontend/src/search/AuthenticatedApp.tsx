@@ -129,7 +129,7 @@ export function AuthenticatedApp({
           onClearSelection={selection.clearSelection}
           onApplyFilters={() => {
             selection.clearSelection();
-            void search.performSearch(query, view);
+            search.launchSearch(view);
           }}
         />
         {!isHome && (

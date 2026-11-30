@@ -9,6 +9,14 @@ export type SearchFilters = {
   tags: string[];
 };
 
+export type SearchUrlState = {
+  query: string;
+  view: SearchView;
+  index: string;
+  mime: string;
+  tags: string[];
+};
+
 type SearchFunction = (
   term: string,
   view: SearchView,
@@ -87,22 +95,25 @@ function useBrowserHistory(
   } = options;
   useEffect(() => {
     const onPopState = () => {
-      const next = readUrl();
+      const next = readSearchUrl();
       setQuery(next.query);
       setView(next.view);
       clearSelection();
-      setSelectedIndex("");
-      setSelectedMime("");
-      setSelectedTags([]);
+      setSelectedIndex(next.index);
+      setSelectedMime(next.mime);
+      setSelectedTags(next.tags);
       if (!next.query) {
         setItems([]);
         return;
       }
       started.current = true;
       void performSearch(next.query, next.view, null, false, {
-        index_ids: [],
-        mime_types: viewMimeTypes(facets, next.view),
-        tags: [],
+        index_ids: next.index ? [Number(next.index)] : [],
+        mime_types: next.mime ? [next.mime] : viewMimeTypes(facets, next.view),
+        tags:
+          next.view === "privacy"
+            ? next.tags.filter((tag) => tag.startsWith("pii."))
+            : next.tags,
       });
     };
     window.addEventListener("popstate", onPopState);
@@ -146,6 +157,12 @@ function launchSearch(
   if (!term) return;
   const params = new URLSearchParams({ q: term });
   if (nextView !== "all") params.set("view", nextView);
+  const index = nextView === view ? selectedIndex : "";
+  const mime = nextView === view ? selectedMime : "";
+  const tags = nextView === view ? selectedTags : [];
+  if (index) params.set("index_id", index);
+  if (mime) params.set("mime_type", mime);
+  for (const tag of tags) params.append("tag", tag);
   window.history.pushState({}, "", `/search?${params.toString()}`);
   setItems([]);
   setWarnings([]);
@@ -185,15 +202,19 @@ function shouldStartInitialSearch(
   );
 }
 
-function readUrl(): { query: string; view: SearchView } {
+export function readSearchUrl(): SearchUrlState {
   const params = new URLSearchParams(window.location.search);
   const view = params.get("view");
+  const index = params.get("index_id") ?? "";
   return {
     query: params.get("q") ?? "",
     view:
       view === "images" || view === "documents" || view === "privacy"
         ? view
         : "all",
+    index: /^\d+$/.test(index) ? index : "",
+    mime: params.get("mime_type") ?? "",
+    tags: params.getAll("tag"),
   };
 }
 
