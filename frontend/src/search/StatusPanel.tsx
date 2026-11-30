@@ -31,7 +31,7 @@ export function StatusPanel({
         error={error}
       />
       <span>
-        Visual search is disabled. Trash is{" "}
+        Visual search is disabled pending model compatibility checks. Trash is{" "}
         {capabilities?.features.trash
           ? "enabled for mapped files."
           : "disabled."}
@@ -76,6 +76,13 @@ function StatusSummary({
         <span>
           {capabilities.indices.length} configured index
           {capabilities.indices.length === 1 ? "" : "es"}
+        </span>
+      )}
+      {capabilities && capabilities.models.length > 0 && (
+        <span>
+          Registered models:{" "}
+          {capabilities.models.map((model) => model.name).join(", ")}. Model
+          inference is not verified.
         </span>
       )}
       {capabilities?.features.reason && (

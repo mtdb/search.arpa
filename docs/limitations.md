@@ -12,6 +12,10 @@ unmet.
   bounded text preview, downloads, and image thumbnails are implemented.
 - Images use lexical filtering and a gallery. Visual mode is disabled because
   the fixture reported `models: []`; no encoder or tokenizer was verified.
+  Capability discovery now mirrors upstream's `/i` `indices[].models` list,
+  de-duplicates by ID, and reports model names and encoder-registration status
+  without returning model URLs. Synthetic tests cover populated metadata, URL
+  redaction, duplicate/invalid entries, and keeping visual search disabled.
   The pinned `onnxruntime-web@1.27.0` dependency is installed. Synthetic unit
   tests cover tokenization, construction of the `[1, 77]` input tensor, and a
   mocked inference session's 512-value output. The adapter is not connected to

@@ -9,7 +9,12 @@ export type Capabilities = {
   version: string | null;
   backend: string | null;
   indices: { id: number; name: string }[];
-  models: { id?: number; name?: string; [key: string]: unknown }[];
+  models: {
+    id: number;
+    name: string;
+    text_encoder_registered: boolean;
+    size: number | null;
+  }[];
   features: {
     lexical_search: boolean;
     thumbnail_preview: boolean;

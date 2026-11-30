@@ -211,6 +211,16 @@ the `/i` model metadata and submits the selected model ID and vector through
 the SQLite embeddings query. These are source observations, not proof that an
 arbitrary ONNX file or CLIP checkpoint is compatible.
 
+The pinned `Sist2Api.js` model discovery code flattens `indices[].models` and
+deduplicates by integer `id`. The pinned query component consumes each model's
+`id`, `name`, `url`, and optional `size`; when `url` exists it loads the ONNX
+encoder and adjacent `tokenizer.json`. The app now mirrors discovery and
+deduplication, but returns only `id`, `name`, `size`, and a boolean indicating
+whether a text encoder URL was registered. It never exposes or fetches the URL.
+This metadata is not a compatibility proof, so `visual_search` remains false
+even when models are listed. The parser and capability endpoint have synthetic
+unit coverage only; the disposable integration fixture contained no models.
+
 No model metadata, embeddings, tokenizer, or licensed model files were present
 in the synthetic fixture. `onnxruntime-web@1.27.0` is installed as a frontend
 dependency. The isolated inference adapter has synthetic unit tests for

@@ -59,6 +59,7 @@ def synthetic_transport(
     mime_type: str = "text/plain",
     redirect_thumbnail: bool = False,
     missing_document: bool = False,
+    models: list[dict[str, Any]] | None = None,
 ) -> tuple[httpx.MockTransport, list[dict[str, Any]]]:
     requests: list[dict[str, Any]] = []
 
@@ -84,7 +85,7 @@ def synthetic_transport(
                             "id": INDEX_ID,
                             "name": "synthetic-test-index",
                             "root": "/fixture/corpus/",
-                            "models": [],
+                            "models": models or [],
                         }
                     ],
                 },
@@ -245,6 +246,8 @@ def test_login_csrf_and_read_only_capabilities() -> None:
         capabilities = await client.get("/api/capabilities")
         assert capabilities.json()["features"]["trash"] is False
         assert capabilities.json()["features"]["refresh"] is False
+        assert capabilities.json()["models"] == []
+        assert capabilities.json()["features"]["visual_search"] is False
         unavailable_refresh = await client.post(
             "/api/refresh",
             json={},
@@ -257,6 +260,48 @@ def test_login_csrf_and_read_only_capabilities() -> None:
             headers={"Origin": APP_ORIGIN},
         )
         assert rejected.status_code == 403
+
+    run_api(app, scenario)
+
+
+def test_capabilities_discover_models_without_exposing_urls_or_enabling_search() -> (
+    None
+):
+    model_metadata = [
+        {"id": 3, "name": "Synthetic CLIP", "url": "models/encoder.onnx", "size": 512},
+        {"id": 3, "name": "duplicate", "url": "https://fixture.invalid/duplicate.onnx"},
+        {"id": 4, "name": "Registered without encoder", "url": ""},
+        {"id": True, "name": "Invalid boolean ID", "url": "unexpected"},
+        {"id": 5, "name": "   ", "url": "unexpected"},
+    ]
+    transport, _ = synthetic_transport(models=model_metadata)
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        await login(client)
+        response = await client.get("/api/capabilities")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["models"] == [
+            {
+                "id": 3,
+                "name": "Synthetic CLIP",
+                "text_encoder_registered": True,
+                "size": 512,
+            },
+            {
+                "id": 4,
+                "name": "Registered without encoder",
+                "text_encoder_registered": False,
+                "size": None,
+            },
+        ]
+        assert body["features"]["visual_search"] is False
+        assert "url" not in str(body["models"])
 
     run_api(app, scenario)
 

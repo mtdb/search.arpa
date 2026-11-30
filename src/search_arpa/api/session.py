@@ -84,6 +84,7 @@ class SessionRoutes:
         info = await self.context.provider.info()
         compatible = is_compatible(info, self.context.config.sist2)
         indices = _index_list(info)
+        models = _model_list(indices)
         return {
             "upstream_reachable": True,
             "compatible": compatible,
@@ -94,7 +95,7 @@ class SessionRoutes:
                 for item in indices
                 if isinstance(item, dict)
             ],
-            "models": [],
+            "models": models,
             "features": {
                 "lexical_search": compatible,
                 "thumbnail_preview": compatible,
@@ -247,6 +248,53 @@ class SessionRoutes:
 def _index_list(info: dict[str, Any]) -> list[Any]:
     indices = info.get("indices")
     return indices if isinstance(indices, list) else []
+
+
+def _model_list(indices: list[Any]) -> list[dict[str, Any]]:
+    """Expose safe model metadata from the pinned upstream `/i` contract.
+
+    sist2's browser client discovers models from each index's `models` array;
+    it de-duplicates by integer `id` and uses `name`, `url`, and optional
+    `size`. Keep URLs server-side and report only whether a text encoder URL is
+    registered. Registration alone is not enough to enable inference.
+    """
+    models: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
+    for index in indices:
+        if not isinstance(index, dict):
+            continue
+        index_models = index.get("models")
+        if not isinstance(index_models, list):
+            continue
+        for model in index_models:
+            if not isinstance(model, dict):
+                continue
+            model_id = model.get("id")
+            name = model.get("name")
+            model_url = model.get("url")
+            size = model.get("size")
+            if (
+                not isinstance(model_id, int)
+                or isinstance(model_id, bool)
+                or model_id < 0
+                or not isinstance(name, str)
+                or not name.strip()
+                or model_id in seen_ids
+            ):
+                continue
+            seen_ids.add(model_id)
+            models.append(
+                {
+                    "id": model_id,
+                    "name": name,
+                    "text_encoder_registered": isinstance(model_url, str)
+                    and bool(model_url.strip()),
+                    "size": size
+                    if isinstance(size, int) and not isinstance(size, bool) and size > 0
+                    else None,
+                }
+            )
+    return models
 
 
 def _group_records_by_sid(
