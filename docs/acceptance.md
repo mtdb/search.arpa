@@ -263,23 +263,13 @@ The wrapper's actual scan/index/reload behavior must be configured and verified
 by the owner; this extension does not upgrade A23 beyond the disposable real
 fixture result above.
 
-The required remaining gates are listed in [limitations](limitations.md). For
-a deterministic diff analysis without writing to the read-only `.git`, a
-temporary index and object store under `/tmp` captured the working tree while
-excluding the user's modified `docs/IMPLEMENTATION_SPEC.md`. On that snapshot,
-`repowise security check HEAD..<snapshot>` passed with zero findings and
-`repowise doc-drift --check --since HEAD` reported zero findings. RepoWise
-health analyzed 37 of 56 changed files and failed its introduced-high gate
-only for `frontend/src/search/App.tsx` (complexity 173; 1104 lines including
-JSX); it also reported 31 warnings and 4 notes. The earlier critical findings
-in Python route/config/provider code were removed by the route split. This
-health gate remains unresolved; no finding was suppressed.
-
-`UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --full --base
-main` passed its fast checks, skipped Playwright for missing real-app
-environment variables, then stopped at `FAIL worktree: commit all changes
-before the full gate`. The repository mounts `.git` read-only, so a feature
-commit and the full committed-diff gate could not be produced here. The user's
-modified implementation spec was preserved and excluded from the temporary
-RepoWise snapshot. Release acceptance remains partial while these gates and
-the limitations below remain open.
+The latest streamed-download commit was checked in a clean temporary clone
+with `PATH="/home/mauricio/.local/share/pnpm/bin:/home/mauricio/.local/bin:$PATH"
+UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_PROJECT_ENVIRONMENT=/home/mauricio/Projects/search_arpa/.venv
+UV_LINK_MODE=copy ./scripts/quality.sh --full --base main`. All **11 checks
+passed**, including deterministic RepoWise health, security, and doc-drift.
+Playwright was skipped because the gate was not given an app URL and test-secret;
+browser checks are recorded separately. The quality run used a clean clone and
+did not include the user's unstaged `docs/IMPLEMENTATION_SPEC.md` changes. The
+required remaining product gates are listed in [limitations](limitations.md),
+and release acceptance remains partial.
