@@ -1,4 +1,5 @@
 __pycache__/
+Makefile
 !.repowise/components.yaml
 !.repowise/config.yaml
 !.repowise/decisions.yaml
