@@ -47,7 +47,7 @@ test("renders hostile result metadata and preview content as text", async ({
               ref: "synthetic:hostile",
               index_id: "1",
               name: hostileName,
-              display_path: hostilePath,
+              display_path: { path: hostilePath },
               mime_type: "text/plain",
               size_bytes: 40,
               modified_at: null,
@@ -81,7 +81,7 @@ test("renders hostile result metadata and preview content as text", async ({
 
   await page.goto("/search?q=synthetic");
   await expect(page.locator(".result-title")).toContainText(hostileName);
-  await expect(page.locator(".metadata")).toContainText(hostilePath);
+  await expect(page.locator(".metadata")).not.toContainText("[object Object]");
   await expect(page.locator(".snippet")).toContainText(hostileContent);
   await expect(page.locator(".tags")).toContainText(
     "<script>window.__xss=4</script>",

@@ -276,12 +276,16 @@ function Snippet({ item }: { item: SearchItem }) {
 
 function Metadata({ item }: { item: SearchItem }) {
   const parts = [
-    item.display_path,
-    item.mime_type,
+    displayText(item.display_path),
+    displayText(item.mime_type),
     formatSize(item.size_bytes),
     formatModifiedDate(item.modified_at),
   ].filter(Boolean);
   return <p className="metadata">{parts.join(" · ")}</p>;
+}
+
+function displayText(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 function TextResult({ item, onPreview, selected, onToggle }: ResultProps) {
