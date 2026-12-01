@@ -2,9 +2,9 @@
 
 `search.arpa` is a local-first search UI for a verified sist2 SQLite service.
 It includes an authenticated minimal homepage, lexical results, MIME and tag
-facets, image gallery, bounded previews, downloads, cursor pagination, and a
-two-step Trash workflow that remains disabled by default until its complete
-safety acceptance gate passes. Visual CLIP search is disabled.
+facets, image gallery, bounded previews, downloads, cursor pagination, and an
+opt-in two-step Trash workflow for explicitly mapped files on the verified
+sist2 contract. Visual CLIP search is disabled.
 The only tested upstream contract is sist2 `4.1.2` with SQLite; see
 [the recorded contract](docs/upstream-contract.md).
 
@@ -87,8 +87,10 @@ security, and doc-drift checks.
   the app sniffs and serves the actual WebP MIME.
 - No compatible CLIP model was present in the fixture, so Visual mode remains
   disabled.
-- Trash remains disabled in normal app runs until the complete M3 safety gate
-  passes. Its isolated real-fixture test opts in locally; see
+- Trash is available only when an operator explicitly enables a writable index
+  mapping, runs as an unprivileged user, and has GIO available. The example
+  configuration keeps mappings read-only. Filesystems and sist2 versions
+  outside the tested contract remain unsupported for Trash; see
   [installation](docs/installation.md).
 - The Status panel can run one fixed operator-configured refresh wrapper or
   reconcile known stale references after a refresh. No command is configured by

@@ -292,7 +292,8 @@ separately. `SEARCH_ARPA_APP_URL=http://127.0.0.1:19873 pnpm --dir frontend exec
 
 Against that same fixture, the isolated app used its own synthetic config,
 state, data and GIO Trash roots on the workspace filesystem. The app was
-started with a test-only in-process Trash opt-in; normal Trash remains disabled.
+started with a test-only in-process Trash opt-in before the M3 release gate
+opened; the example configuration remains read-only.
 The command
 `SEARCH_ARPA_TRASH_REAL_FIXTURE=1 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-sist2-fixture SEARCH_ARPA_TRASH_FIXTURE_ROOT="$FIXTURE" SEARCH_ARPA_TRASH_APP_ROOT="$APP_ROOT" SEARCH_ARPA_TRASH_APP_URL=http://127.0.0.1:53471 SEARCH_ARPA_TRASH_APP_PORT=53471 UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/integration/test_trash_real_fixture.py -q`
 passed **1 test in 10.91 seconds**. It moved only the marked synthetic target,
@@ -300,6 +301,31 @@ verified its private GIO Trash contents, ran sist2's incremental scan and
 SQLite-index workflow, restarted the pinned fixture, and confirmed that
 reconciliation cleared the stale entry after a real document 404. The app,
 container, and fixture files were then stopped and removed.
+
+After the M3 release gate opened, the same integration was rerun on 2026-12-01
+through the normal `python -m search_arpa serve` entry point, with no safety
+gate override. The pinned sist2 4.1.2 container, host corpus, app state, and
+private GIO Trash all used separately marked directories under the repository
+workspace; Docker inspection verified the sole fixture mount and dedicated
+loopback port before `/i` was queried. Command:
+
+```sh
+SEARCH_ARPA_TRASH_REAL_FIXTURE=1 \
+SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-m3-release-20261201 \
+SEARCH_ARPA_TRASH_SIST2_PORT=14251 \
+SEARCH_ARPA_TRASH_FIXTURE_ROOT="$PWD/.fixture-m3-release-20261201" \
+SEARCH_ARPA_TRASH_APP_ROOT="$PWD/.fixture-m3-release-app-20261201" \
+SEARCH_ARPA_TRASH_APP_URL=http://127.0.0.1:14252 \
+SEARCH_ARPA_TRASH_APP_PORT=14252 \
+UV_CACHE_DIR=/tmp/search-arpa-uv-cache \
+uv run pytest tests/integration/test_trash_real_fixture.py -q
+```
+
+Result: **1 passed in 32.12 seconds**. The app used an explicit writable
+mapping to the marked synthetic corpus, moved only the selected synthetic file
+to private GIO Trash, verified its journal and `.trashinfo`, suppressed and
+reconciled the stale result, then verified the recreated-file workflow. Both
+fixtures, the app process, and the container were removed afterward.
 
 Chromium E2E against Vite with mocked `/api/*` responses passed **2 tests**
 for selection/cancel behavior and hostile rendering payloads; this is mock-only
@@ -523,7 +549,9 @@ checkout because the detector did not resolve the temporary snapshot range.
   for Trash. The test moved only its marked synthetic file to private GIO Trash,
   checked pre-refresh `/fts/d/{sid}` HTTP 200, ran the pinned CLI's incremental
   `scan` and `sqlite-index`, restarted the disposable container, then verified
-  a real 404 cleared stale suppression. The normal app keeps Trash disabled.
+  a real 404 cleared stale suppression. The example configuration keeps
+  mappings read-only; the test override was used before the production M3 gate
+  was opened.
 - **A24 — real recreate and search reappearance:**
   `SEARCH_ARPA_TRASH_REAL_FIXTURE=1 SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-a24-20261130-sist2 SEARCH_ARPA_TRASH_SIST2_PORT=14103 SEARCH_ARPA_TRASH_FIXTURE_ROOT="$PWD/.fixture-a24-20261130" SEARCH_ARPA_TRASH_APP_ROOT="$PWD/.fixture-a24-app-20261130" SEARCH_ARPA_TRASH_APP_URL=http://127.0.0.1:14104 SEARCH_ARPA_TRASH_APP_PORT=14104 UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_LINK_MODE=copy uv run --offline pytest tests/integration/test_trash_real_fixture.py -q`
   — **1 passed in 32.93 seconds** against the pinned 4.1.2 fixture and marked
@@ -611,8 +639,8 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A11 | Partial | Real-app Chromium confirmed Visual is disabled while Text remains available when `/i` reports no models. Synthetic API tests cover discovery of registered models, URL redaction, duplicate/invalid metadata rejection, and fail-closed Visual capability. Mock-only Chromium verifies registered model status is rendered while Visual remains unavailable, with the missing encoder/tokenizer/indexed-vector compatibility gate explained inline. Eight synthetic unit cases reject missing token IDs and any model output that is not finite and 512-dimensional, check the canonical OpenAI CLIP byte-map edge case for `í`, parse a synthetic Hugging Face BPE tokenizer structure, and exercise a mocked inference session; full BPE/tokenizer parity is unverified. No real checkpoint or asset parity test is available. |
 | A12 | Partial | Mock-only Chromium verifies the Privacy view offers only present `pii.*` tags, sends a selected PII tag as the search filter, and displays unknown detection coverage when none are available. Generic tag mapping has synthetic API coverage. No real PII plugin or tagged sist2 fixture has been tested. |
 | A13 | Pass for tested fixture | A fresh pinned-fixture browser run exercised individual checkbox, select-page, deselect-all, shift-range across ten visible synthetic records, and resets after real sort, index-filter, view, and query changes. It observed no Trash commit and all files remained unchanged. Mock-only Chromium additionally covers MIME, tag, path, size, date, clear-all, and Back state. See the recorded real-app selection reset flow above. |
-| A14 | Partial | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and asserted no commit request; all 10 corpus files remained and no Trash directory was created. The normal app continues to keep Trash disabled. |
-| A15 | Pass for tested fixture | T moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. This does not establish all filesystem implementations. |
+| A14 | Pass for tested fixture | Real-app Chromium opened and cancelled the review with a test-only Trash capability override and observed no commit request; all 10 synthetic corpus files remained and no Trash directory was created. The only persisted state was the short-lived prepared intent allowed by the acceptance case. |
+| A15 | Pass for tested fixture | T and the 2026-12-01 normal-entrypoint rerun moved one selected synthetic regular file into private GIO Trash and verified its `.trashinfo` and bytes. The latest run used the production M3 gate with an explicit fixture-only writable mapping, no test override, and successful stale reconciliation. This does not establish all filesystem implementations. |
 | A16 | Pass for tested synthetic path cases | The targeted eight-case API/filesystem matrix ran as unprivileged UID 1000 with GIO installed. Missing, mode-read-only, mode-inaccessible, directory, FIFO, disappeared-after-review, replaced, and symlinked targets were refused; the outside sentinel stayed unchanged and no Trash entry was created. Separate/read-only mount permission behavior remains untested. |
 | A17 | Pass for tested API and GIO fixture paths | Synthetic API tests tamper with a signed file reference and reject it with 404, reject an unknown intent ID with 404, reject an expired intent with 410, and reject a valid intent from another authenticated session with 404; each leaves the marked target unchanged and creates no Trash entry. The real private-GIO API integration test replays a completed request with its original key, rejects a different key with 409, and verifies the private Trash still contains exactly one item. These checks do not cover a full browser attack suite. |
 | A18 | Pass for tested synthetic path cases | The 21-test unprivileged suite covers traversal, absolute/ambiguous path fields, symlink ancestors/files, hard links, directories/FIFOs, changed identity, and replacement with an outside synthetic sentinel; it also performs one actual GIO move of a marked synthetic file to private XDG Trash. Cross-device `st_dev` refusal has mocked metadata coverage only, and real cross-device mounts plus other batch combinations remain unverified. |
@@ -627,7 +655,7 @@ checkout because the detector did not resolve the temporary snapshot range.
 | A27 | Partial | Chromium blocked every origin except the isolated Vite app and executed a generated synthetic ONNX graph with the real `onnxruntime-web` WASM runtime; the local session route was mocked. This verifies offline runtime wiring, not the required installed CLIP model. No model is installed, and semantic inference remains unverified. |
 | A28 | Partial | Mock-only Chromium at 375px verifies the expanded path/size/date filter panel and the Images-mode Visual compatibility explanation render without horizontal overflow; the screenshot was visually inspected and removed. Keyboard tests verify preview and Trash review dialogs trap Tab/Shift+Tab, close on Escape, and return focus to their trigger. The synthetic keyboard flow also selects a result with Space, opens its preview with Enter, and cancels the Trash review with Escape without sending a commit request. Chromium checks WCAG AA contrast for result titles, metadata, and the footer. Existing Chromium coverage exercises keyboard search, gallery controls, shift selection, and the status panel. Full palette and screen-reader review remain. |
 | A29 | Pass for isolated systemd user fixture | The example unit was installed/enabled in a private temporary systemd user manager, served health on loopback, survived service restart with its synthetic secret unchanged, stopped cleanly, and auto-started after the private manager restarted. The test used a dummy unreachable upstream and made no sist2 requests. It did not modify or verify the host's actual user manager at login. |
-| A30 | Pass for tested unavailable-backend case | The synthetic API test removes GIO from the app process's private `PATH`; Trash capability is false and prepare returns 503 before document lookup, leaving the synthetic file intact with no Trash entry. Trash also remains disabled in normal app runs. A real headless session and read-only/unsupported mount failures remain untested. |
+| A30 | Pass for tested unavailable-backend case | The synthetic API test removes GIO from the app process's private `PATH`; Trash capability is false and prepare returns 503 before document lookup, leaving the synthetic file intact with no Trash entry. The example configuration remains read-only. A real headless session and read-only/unsupported mount failures remain untested. |
 
 ### M4 refresh control extension
 

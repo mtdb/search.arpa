@@ -52,10 +52,11 @@ unmet.
   a non-empty `/i` `rewriteUrl` refuses local Trash mapping. Actual rewritten
   media responses, nested archives, and other archive formats remain
   unverified. Upstream redirects are refused.
-- Trash is disabled in normal app runs because the full M3 safety acceptance
-  set has not passed. The isolated pinned fixture test locally opts in to
-  exercise two-stage GIO movement against a private synthetic XDG Trash. There
-  is no permanent-delete endpoint.
+- Trash is opt-in through an explicit writable index mapping and requires the
+  app to run unprivileged with GIO available. M3 passed for the tested pinned
+  4.1.2 SQLite contract and synthetic filesystem cases; real cross-device
+  mounts, unsupported filesystems, and the documented concurrent-rename window
+  remain unverified. There is no permanent-delete endpoint.
 - Manual reconciliation is implemented for stale records with stored document
   IDs. It performs bounded read-only `/fts/d/{sid}` lookups after the operator
   runs the usual refresh workflow. An authenticated `/api/index/status`

@@ -174,7 +174,7 @@ def app_config() -> AppConfig:
     )
 
 
-def trash_app_config(root: Path) -> AppConfig:
+def trash_app_config(root: Path, *, allow_trash: bool = True) -> AppConfig:
     return AppConfig(
         server=ServerConfig(port=18765, allowed_origins=[APP_ORIGIN]),
         sist2=Sist2Config(
@@ -187,7 +187,7 @@ def trash_app_config(root: Path) -> AppConfig:
                     index_id=INDEX_ID,
                     upstream_root="/fixture/corpus/",
                     host_root=root,
-                    allow_trash=True,
+                    allow_trash=allow_trash,
                 )
             ]
         ),
@@ -475,7 +475,7 @@ def test_refresh_runs_only_the_explicit_operator_argv(tmp_path: Path) -> None:
     assert requests.count({"method": "GET", "path": "/i", "body": None}) == 3
 
 
-def test_reconcile_requires_verified_document_absence_and_trash_stays_disabled(
+def test_reconcile_requires_verified_document_absence_with_read_only_mapping(
     tmp_path: Path,
 ) -> None:
     transport, _ = synthetic_transport(missing_document=True)
@@ -504,7 +504,7 @@ def test_reconcile_requires_verified_document_absence_and_trash_stays_disabled(
     journal.finish(intent)
 
     app = create_app(
-        trash_app_config(tmp_path / "files"),
+        trash_app_config(tmp_path / "files", allow_trash=False),
         bootstrap_secret=BOOTSTRAP_SECRET,
         upstream_transport=transport,
         journal_path=journal_path,
@@ -901,7 +901,7 @@ def test_two_stage_trash_moves_only_the_selected_synthetic_file(
     xdg_data_home = tmp_path / "xdg-data"
     home.mkdir(mode=0o700)
     xdg_data_home.mkdir(mode=0o700)
-    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+    assert search_arpa_main.TRASH_MUTATIONS_VERIFIED is True
 
     transport, _ = synthetic_transport()
     app = create_app(

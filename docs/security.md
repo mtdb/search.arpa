@@ -32,9 +32,9 @@
   the browser cannot choose the executable, arguments, or working directory.
   The command runs with the service user's privileges. The authenticated
   reconcile route checks stored document IDs against the fixed upstream
-  `/fts/d/{sid}` route and clears a stale marker only after a 404. Trash remains
-  disabled in normal app runs until the full M3 safety acceptance set passes.
-  The browser submits signed references; it cannot choose a local path.
+  `/fts/d/{sid}` route and clears a stale marker only after a 404. Trash is
+  available only for explicitly writable mappings after the tested M3 safety
+  gate. The browser submits signed references; it cannot choose a local path.
 
 ## Limits and deployment cautions
 

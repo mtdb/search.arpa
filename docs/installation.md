@@ -64,8 +64,9 @@ backend, index roots, path mappings, and local GIO availability. Doctor makes
 one read-only `GET /i` request; it does not scan files, test Trash by moving a
 file, or run scan/index/refresh commands. A warning for Visual search is
 expected until a compatible local inference runtime and model are verified.
-Trash remains disabled until the full M3 safety acceptance gate passes, even
-when GIO and a valid path mapping are present.
+The example mapping uses `allow_trash = false`; Trash is available only after
+the operator explicitly sets it to `true`, and the tested compatible upstream,
+trusted root, unprivileged app user, and GIO backend are present.
 
 The app does not need the sist2 database path and never reads or writes sist2
 SQLite files. Manual index refresh is disabled unless you configure

@@ -146,8 +146,8 @@ def _trash_check(compatible: bool, valid_mappings: int) -> DoctorCheck:
     detail = "local GIO available for a verified mapping"
     if not trash_ready:
         detail = (
-            "disabled pending the full M3 acceptance gate; also requires a "
-            "compatible index, trusted mapping, an unprivileged user, and GIO"
+            "unavailable; requires a compatible index, trusted writable "
+            "mapping, an unprivileged user, and GIO"
         )
     return DoctorCheck("Trash", "ok" if trash_ready else "warning", detail)
 

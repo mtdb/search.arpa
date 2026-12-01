@@ -62,8 +62,10 @@ def test_doctor_checks_only_upstream_metadata_and_local_configuration(
     assert {check.name: check.status for check in checks}["sist2"] == "ok"
     assert {check.name: check.status for check in checks}["mapping 1234"] == "ok"
     assert {check.name: check.status for check in checks}["visual search"] == "warning"
-    assert {check.name: check.status for check in checks}["Trash"] == "warning"
-    assert "disabled pending" in {check.name: check.detail for check in checks}["Trash"]
+    assert {check.name: check.status for check in checks}["Trash"] == "ok"
+    assert {check.name: check.detail for check in checks}["Trash"] == (
+        "local GIO available for a verified mapping"
+    )
     assert requests == ["/i"]
 
 

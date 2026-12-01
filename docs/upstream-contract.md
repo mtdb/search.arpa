@@ -388,10 +388,14 @@ and the service restart. A SQLite search-index rebuild can cost more than an
 incremental update on large indexes. No index database was read or modified
 directly by search.arpa or the test.
 
-For this test only, launch the app from an isolated app config/state/data root
-with a test-only in-process override of `search_arpa.main.TRASH_MUTATIONS_VERIFIED`
-to `True`. The normal `python -m search_arpa serve` entry point does not enable
-Trash. Set the integration app's `server.port`, exact allowed origin,
+The recorded integration run launched the app from an isolated app
+config/state/data root and used a test-only in-process override because the M3
+release gate was still closed at that time. A 2026-12-01 rerun passed through
+the normal app entry point without an override; it used the pinned 4.1.2
+fixture, a dedicated writable mapping to the marked synthetic corpus, and
+private HOME/XDG directories. The gate is enabled for the tested contract; an
+operator must still configure the integration app's
+`server.port`, exact allowed origin,
 `sist2.base_url`, and single filesystem mapping to the dedicated fixture before
 starting it. The app root must include `.search-arpa-trash-fixture`, a mode-0600
 synthetic bootstrap secret under `state/search.arpa/`, and a private
