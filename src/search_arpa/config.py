@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+_SIST2_VERSION_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def config_dir() -> Path:
@@ -65,8 +68,22 @@ class Sist2Config(StrictModel):
         default_factory=lambda: ["http://127.0.0.1:4090"]
     )
     backend: Literal["sqlite", "auto"] = "auto"
-    supported_version: str = "4.1.2"
+    supported_versions: list[str] = Field(default_factory=lambda: ["4.1.2", "4.2.1"])
     timeout_seconds: float = Field(default=5.0, gt=0.0, le=30.0)
+
+    @field_validator("supported_versions")
+    @classmethod
+    def validate_supported_versions(cls, versions: list[str]) -> list[str]:
+        if not versions:
+            raise ValueError("at least one tested sist2 version is required")
+        for version in versions:
+            if _SIST2_VERSION_PATTERN.fullmatch(version) is None:
+                raise ValueError(
+                    "tested sist2 versions must use the MAJOR.MINOR.PATCH form"
+                )
+        if len(set(versions)) != len(versions):
+            raise ValueError("tested sist2 versions must be unique")
+        return versions
 
     @field_validator("allowed_origins")
     @classmethod

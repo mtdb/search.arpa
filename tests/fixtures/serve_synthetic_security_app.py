@@ -34,7 +34,7 @@ config = AppConfig(
         base_url=UPSTREAM_ORIGIN,
         allowed_origins=[UPSTREAM_ORIGIN],
         backend="sqlite",
-        supported_version="4.1.2",
+        supported_versions=["4.1.2"],
     ),
 )
 app = create_app(

@@ -122,7 +122,7 @@ def _test_config(port: int, app_origin: str) -> str:
         'base_url = "http://127.0.0.1:14999"\n'
         'allowed_origins = ["http://127.0.0.1:14999"]\n'
         'backend = "sqlite"\n'
-        'supported_version = "4.1.2"\n'
+        'supported_versions = ["4.1.2", "4.2.1"]\n'
     )
 
 

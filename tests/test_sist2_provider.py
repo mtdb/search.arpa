@@ -5,14 +5,52 @@ from collections.abc import Callable
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from search_arpa.config import Sist2Config
 from search_arpa.providers.sist2 import (
     Sist2Provider,
     UpstreamError,
+    is_compatible,
     make_sid,
     normalize_result,
 )
+
+
+@pytest.mark.parametrize("version", ["4.1.2", "4.2.1"])
+def test_default_supported_versions_are_compatible(version: str) -> None:
+    config = _config()
+    info = {"version": version, "searchBackend": "sqlite", "indices": []}
+
+    assert is_compatible(info, config)
+
+
+def test_unlisted_upstream_version_is_incompatible() -> None:
+    info = {"version": "4.3.0", "searchBackend": "sqlite", "indices": []}
+
+    assert not is_compatible(info, _config())
+
+
+def test_non_sqlite_backend_is_incompatible() -> None:
+    info = {"version": "4.2.1", "searchBackend": "elasticsearch", "indices": []}
+
+    assert not is_compatible(info, _config())
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [[], ["4.1.2", "4.1.2"], ["4.1"], ["v4.1.2"], ["4.1.2-beta"]],
+)
+def test_supported_versions_configuration_is_validated(
+    versions: list[str],
+) -> None:
+    origin = "http://127.0.0.1:4090"
+    with pytest.raises(ValidationError):
+        Sist2Config(
+            base_url=origin,
+            allowed_origins=[origin],
+            supported_versions=versions,
+        )
 
 
 @pytest.mark.parametrize(
@@ -193,6 +231,10 @@ def test_document_exists_only_treats_verified_404_as_missing(
             await provider.close()
 
     asyncio.run(check_document())
+
+
+def _config(origin: str = "http://127.0.0.1:4090") -> Sist2Config:
+    return Sist2Config(base_url=origin, allowed_origins=[origin])
 
 
 def _provider(

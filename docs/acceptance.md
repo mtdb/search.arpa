@@ -677,3 +677,43 @@ synthetic browser suite and real-fixture browser checks are recorded separately
 above. The informational RepoWise risk report was unavailable or timed out.
 Required remaining product gates are listed in [limitations](limitations.md),
 and release acceptance remains partial.
+
+## sist2 4.2.1 contract verification — 2026-12-01
+
+The compatibility gate was extended from one exact version to the tested list
+`["4.1.2", "4.2.1"]`. Before enabling the second version, the real contract
+suite was executed against both releases. Each run used a separate disposable
+fixture built from the documented commands, a fixture-local HOME/XDG, one
+synthetic `$FIXTURE` mount at `/fixture`, the required synthetic-fixture marker
+file, and a loopback-only published port. The tests re-check the image digest,
+mount, and port through `docker inspect` on every request.
+
+- **sist2 4.2.1** — the official image resolved to amd64 digest
+  `sha256:3b9d8043e4a6dda9d92e67d9766ecf865e97721abb1751425adec4398d357e05`;
+  container `search-arpa-421-fixture`; fixture
+  `/tmp/opencode/search-arpa-fixture-421`; port `127.0.0.1:14091`.
+  `SEARCH_ARPA_SIST2_FIXTURE_VERSION=4.2.1` and
+  `SEARCH_ARPA_SIST2_FIXTURE_IMAGE_DIGEST=sha256:3b9d8043e4a6dda9d92e67d9766ecf865e97721abb1751425adec4398d357e05`
+  were set alongside the three required fixture variables, and
+  `UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/integration/test_sist2_contract.py -q`
+  completed with **9 passed, 2 skipped**.
+- **sist2 4.1.2 regression** — the pinned digest
+  `sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99`
+  was pulled and built into a fresh `search-arpa-412-fixture` at
+  `/tmp/opencode/search-arpa-fixture-412`, published at `127.0.0.1:14092`. The
+  same command with only the three required fixture variables and the default
+  version/digest settings completed with **9 passed, 2 skipped**.
+
+The two skips in each run are the optional overlap and archive scenarios, which
+require additional environment flags; they are not counted as passes. Both runs
+covered `/i` metadata, lexical search and highlighting, composite IDs,
+`/fts/d` lookup, original bytes and ranges, thumbnails, synthetic Trash target
+metadata, OCR text search, and the SQLite `/status` 500. The 4.2.1 `/fts/d`
+response adds extracted `content` and image `videoc`/`width`/`height`; the test
+now asserts the required `name`/`extension`/`path` subset, and no application
+code needed to change. The 4.2.1 OCR output for the synthetic PNG is noisier,
+so the suite keeps the single-token `orange` query instead of the full phrase.
+
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --fast` passed
+**8 checks** on the branch, with pytest reporting **83 passed, 13 skipped**.
+Playwright was skipped because no app URL and test-secret were provided.

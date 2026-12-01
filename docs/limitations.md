@@ -6,8 +6,9 @@ disposable fixture.
 The lexical image gallery is usable; the M2 semantic acceptance gate remains
 unmet.
 
-- Compatibility is verified only for sist2 `4.1.2`, SQLite. Elasticsearch is
-  not implemented. The app disables search for other versions/backends.
+- Compatibility is verified for sist2 `4.1.2` and `4.2.1`, SQLite.
+  Elasticsearch is not implemented. The app disables search for other
+  versions/backends.
 - Text search, SQLite MIME/tag facets, one-page cursors, document metadata,
   bounded text preview, downloads, and image thumbnails are implemented.
 - The filter panel exposes index, MIME, tag, relative path, byte-size range,
@@ -17,9 +18,9 @@ unmet.
   real PII-tag plugin data was available.
 - Search results expose the fixture-verified relevance, name, newest-first
   modified-time, and largest-first size sorts. Sort state is reflected in the
-  URL and changing it clears selection. sist2 4.1.2 omits `mtime` from the
-  normal search source; the app displays a modified date only when the
-  verified `mtime` cursor value is available in modified-time sort mode.
+  URL and changing it clears selection. The tested 4.1.2 and 4.2.1 releases omit
+  `mtime` from the normal search source; the app displays a modified date only
+  when the verified `mtime` cursor value is available in modified-time sort mode.
 - Images use lexical filtering and a gallery. Visual mode is disabled because
   the fixture reported `models: []`; no encoder or tokenizer was verified.
   Capability discovery now mirrors upstream's `/i` `indices[].models` list,
@@ -42,8 +43,9 @@ unmet.
   has not been completed. The exact quantized ONNX asset's provenance and
   redistribution terms also remain unverified. See the evidence and sources in
   [upstream-contract](upstream-contract.md#m2-model-evidence-and-blocker).
-- sist2 4.1.2's `/status` returned 500 on SQLite in the tested fixture. The app
-  uses `/i` for capabilities instead of presenting that route as health.
+- sist2 4.1.2 and 4.2.1 `/status` returned 500 on SQLite in the tested
+  fixtures. The app uses `/i` for capabilities instead of presenting that route
+  as health.
 - The tested thumbnail endpoint returned WebP bytes with a JPEG content type.
   The adapter checks the magic bytes and returns `image/webp` to the browser.
 - The pinned fixture verified ZIP-member detection through sist2's `#` path
@@ -54,9 +56,10 @@ unmet.
   unverified. Upstream redirects are refused.
 - Trash is opt-in through an explicit writable index mapping and requires the
   app to run unprivileged with GIO available. M3 passed for the tested pinned
-  4.1.2 SQLite contract and synthetic filesystem cases; real cross-device
-  mounts, unsupported filesystems, and the documented concurrent-rename window
-  remain unverified. There is no permanent-delete endpoint.
+  4.1.2 SQLite contract and synthetic filesystem cases; the mutation workflow
+  has not been re-run against 4.2.1, and real cross-device mounts, unsupported
+  filesystems, and the documented concurrent-rename window remain unverified.
+  There is no permanent-delete endpoint.
 - Manual reconciliation is implemented for stale records with stored document
   IDs. It performs bounded read-only `/fts/d/{sid}` lookups after the operator
   runs the usual refresh workflow. An authenticated `/api/index/status`
@@ -66,8 +69,8 @@ unmet.
   The app checks `/i` compatibility after the wrapper exits, but cannot prove
   scan coverage or that the configured workflow updated the intended index.
   Native open/reveal and a real PII plugin fixture are not implemented.
-- The current configured compatibility version and default endpoint are
-  examples only. The owner's service has not been accessed.
+- The configured compatibility versions and default endpoint are examples
+  only. The owner's service has not been accessed.
 - A 200-file synthetic warm lexical-search smoke benchmark is recorded in
   [benchmarks](benchmarks.md). It does not establish the spec's performance
   targets; cold start, memory, representative corpus, thumbnails, batch, and

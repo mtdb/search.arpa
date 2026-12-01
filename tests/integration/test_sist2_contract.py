@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -32,16 +33,32 @@ from search_arpa.config import (
 )
 from search_arpa.main import create_app
 
-IMAGE = (
-    "sist2app/sist2@sha256:"
-    "c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99"
+DEFAULT_IMAGE_DIGEST = (
+    "sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99"
 )
+DEFAULT_VERSION = "4.1.2"
 FIXTURE_INDEX_NAME = "synthetic-main"
 FIXTURE_ROOT = "/fixture/corpus/"
 EXPECTED_TEXT = (
     "SYNTHETIC FIXTURE: hidden beach photo described in words, "
     "token coast-fixture-241.\n"
 )
+
+
+def _expected_image_digest() -> str:
+    value = os.environ.get(
+        "SEARCH_ARPA_SIST2_FIXTURE_IMAGE_DIGEST", DEFAULT_IMAGE_DIGEST
+    )
+    if re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None:
+        pytest.fail("fixture image digest must be an immutable sha256 digest")
+    return value
+
+
+def _expected_version() -> str:
+    value = os.environ.get("SEARCH_ARPA_SIST2_FIXTURE_VERSION", DEFAULT_VERSION)
+    if re.fullmatch(r"\d+\.\d+\.\d+", value) is None:
+        pytest.fail("fixture version must use the MAJOR.MINOR.PATCH form")
+    return value
 
 
 def _fixture_url() -> str:
@@ -81,7 +98,7 @@ def _verify_container() -> None:
         text=True,
     )
     data = json.loads(inspected.stdout)[0]
-    if data["Image"] != IMAGE.split("@", maxsplit=1)[1]:
+    if data["Image"] != _expected_image_digest():
         pytest.fail("fixture container is not running the pinned sist2 digest")
     if data["State"]["Status"] != "running":
         pytest.fail("fixture container is not running")
@@ -142,7 +159,7 @@ def _request(
 def _index_info() -> int:
     body, _ = _request("/i")
     data = json.loads(body)
-    assert data["version"] == "4.1.2"
+    assert data["version"] == _expected_version()
     assert data["searchBackend"] == "sqlite"
     indices = [
         index for index in data["indices"] if index["name"] == FIXTURE_INDEX_NAME
@@ -207,7 +224,12 @@ def test_document_lookup_and_original_use_composite_sid(
 
     document_body, _ = _request(f"/fts/d/{sid}")
     document = json.loads(document_body)
-    assert document == {"extension": "txt", "name": "coast-notes", "path": ""}
+    # 4.1.2 returns exactly these three fields. 4.2.1 additionally returns the
+    # extracted ``content`` for text files and ``videoc``/``width``/``height``
+    # for images. Those additions are tolerated because the adapter only reads
+    # this required subset.
+    required = {"extension": "txt", "name": "coast-notes", "path": ""}
+    assert required.items() <= document.items()
 
     original_body, headers = _request(f"/f/{sid}")
     assert original_body.decode("utf-8") == EXPECTED_TEXT
@@ -314,6 +336,7 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
                 base_url=fixture_url,
                 allowed_origins=[fixture_url],
                 backend="sqlite",
+                supported_versions=[_expected_version()],
             ),
         ),
         bootstrap_secret=secret,
@@ -513,6 +536,7 @@ def test_real_app_search_handles_punctuation_and_accents(
                 base_url=fixture_url,
                 allowed_origins=[fixture_url],
                 backend="sqlite",
+                supported_versions=[_expected_version()],
             ),
         ),
         bootstrap_secret=secret,
@@ -566,6 +590,7 @@ def test_real_app_download_forwards_verified_byte_ranges(
                 base_url=fixture_url,
                 allowed_origins=[fixture_url],
                 backend="sqlite",
+                supported_versions=[_expected_version()],
             ),
         ),
         bootstrap_secret=secret,
@@ -674,6 +699,7 @@ def test_real_overlapping_indices_deduplicate_trash_and_suppress_both_records(
                 base_url=fixture_url,
                 allowed_origins=[fixture_url],
                 backend="sqlite",
+                supported_versions=[_expected_version()],
             ),
             filesystem=FilesystemConfig(
                 index_mappings=[
@@ -838,6 +864,7 @@ def test_real_archive_member_is_never_previewed_downloaded_or_trashed(
                     base_url=fixture_url,
                     allowed_origins=[fixture_url],
                     backend="sqlite",
+                    supported_versions=[_expected_version()],
                 ),
                 filesystem=FilesystemConfig(
                     index_mappings=[

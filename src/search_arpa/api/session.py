@@ -106,7 +106,11 @@ class SessionRoutes:
                 "refresh": self._refresh_available(),
                 "reason": None
                 if compatible
-                else "only the tested sist2 version 4.1.2 with SQLite is enabled",
+                else (
+                    "only the tested sist2 versions "
+                    f"{', '.join(self.context.config.sist2.supported_versions)} "
+                    "with SQLite are enabled"
+                ),
             },
         }
 

@@ -1,4 +1,4 @@
-"""HTTP adapter for the verified sist2 4.1.2 SQLite contract."""
+"""HTTP adapter for the verified sist2 4.1.2 and 4.2.1 SQLite contract."""
 
 from __future__ import annotations
 
@@ -217,7 +217,7 @@ class Sist2Provider:
 
 def is_compatible(info: dict[str, Any], config: Sist2Config) -> bool:
     return (
-        info.get("version") == config.supported_version
+        info.get("version") in config.supported_versions
         and info.get("searchBackend") == "sqlite"
         and isinstance(info.get("indices"), list)
     )

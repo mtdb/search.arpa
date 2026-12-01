@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,6 +33,13 @@ APP_ORIGIN = "http://127.0.0.1:18766"
 EXPECTED_REWRITE_URL = "http://127.0.0.1:14155/redirected/"
 BOOTSTRAP_SECRET = b"synthetic-only-rewrite-integration-secret"
 TARGET_CONTENT = b"SYNTHETIC rewritten media fixture. token rewrite-media-628.\n"
+
+
+def _expected_version() -> str:
+    value = os.environ.get("SEARCH_ARPA_SIST2_FIXTURE_VERSION", "4.1.2")
+    if re.fullmatch(r"\d+\.\d+\.\d+", value) is None:
+        pytest.fail("fixture version must use the MAJOR.MINOR.PATCH form")
+    return value
 
 
 def _configured_fixture() -> tuple[str, str, Path]:
@@ -120,7 +128,7 @@ def test_real_rewritten_media_is_not_followed_or_mapped(
         info_response = upstream.get(f"{fixture_url}/i")
     assert info_response.status_code == 200
     info = info_response.json()
-    assert info["version"] == "4.1.2"
+    assert info["version"] == _expected_version()
     assert info["searchBackend"] == "sqlite"
     assert len(info["indices"]) == 1
     index = info["indices"][0]
@@ -152,7 +160,7 @@ def test_real_rewritten_media_is_not_followed_or_mapped(
             base_url=fixture_url,
             allowed_origins=[fixture_url],
             backend="sqlite",
-            supported_version="4.1.2",
+            supported_versions=[_expected_version()],
         ),
         filesystem=FilesystemConfig(
             index_mappings=[

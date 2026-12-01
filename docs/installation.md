@@ -28,9 +28,27 @@ service. To connect it after installation:
    Add that same origin to `sist2.allowed_origins`; the strict config rejects
    any origin that is not explicitly listed.
 3. Keep the web service reachable only on loopback or a private container
-   network. The app currently supports only sist2 `4.1.2` with the SQLite
+   network. The app supports the tested sist2 versions listed in
+   `sist2.supported_versions`, currently `4.1.2` and `4.2.1`, with the SQLite
    backend. A mismatch is shown as incompatible and lexical search remains
    disabled until an isolated compatibility fixture verifies the other version.
+
+   The key is a list, not a single string. If an existing configuration still
+   has the retired `supported_version = "4.1.2"` key, replace it:
+
+   ```toml
+   [sist2]
+   supported_versions = ["4.1.2", "4.2.1"]
+   ```
+
+   The strict configuration rejects the old key instead of ignoring it. Add a
+   version only after building a separate isolated fixture from that release's
+   pinned image digest, running
+   `tests/integration/test_sist2_contract.py` with
+   `SEARCH_ARPA_SIST2_FIXTURE_VERSION` and
+   `SEARCH_ARPA_SIST2_FIXTURE_IMAGE_DIGEST` set to it, and recording the result
+   in [`upstream-contract.md`](upstream-contract.md). Editing this list alone is
+   not verification.
 4. Read the index IDs and roots from that service's `/i` response. If you want
    Trash, map each index to its corresponding host directory in the app
    configuration. `upstream_root` must exactly match the index root reported
@@ -59,7 +77,7 @@ service. To connect it after installation:
 5. Start `search.arpa` and sign in with the bootstrap secret created by
    `python -m search_arpa init-secret`.
 
-Run `python -m search_arpa doctor` to check the configured upstream version,
+Run `python -m search_arpa doctor` to check the configured upstream versions,
 backend, index roots, path mappings, and local GIO availability. Doctor makes
 one read-only `GET /i` request; it does not scan files, test Trash by moving a
 file, or run scan/index/refresh commands. A warning for Visual search is

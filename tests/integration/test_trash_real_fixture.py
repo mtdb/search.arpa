@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -33,6 +34,13 @@ TARGET_CONTENT = b"SYNTHETIC FIXTURE: trash integration token trash-fixture-913.
 RECREATED_CONTENT = (
     b"SYNTHETIC FIXTURE: recreated after Trash token trash-fixture-913.\n"
 )
+
+
+def _expected_version() -> str:
+    value = os.environ.get("SEARCH_ARPA_SIST2_FIXTURE_VERSION", "4.1.2")
+    if re.fullmatch(r"\d+\.\d+\.\d+", value) is None:
+        pytest.fail("fixture version must use the MAJOR.MINOR.PATCH form")
+    return value
 
 
 def _app_opener() -> Any:
@@ -177,7 +185,7 @@ def _authenticate_app(opener: Any, secret: str) -> str:
 def _find_trash_target(opener: Any, csrf: str) -> dict[str, Any]:
     capabilities = _json_request(opener, "/api/capabilities")
     assert capabilities["compatible"] is True
-    assert capabilities["version"] == "4.1.2"
+    assert capabilities["version"] == _expected_version()
     assert capabilities["backend"] == "sqlite"
     assert capabilities["features"]["trash"] is True
     search = _json_request(opener, "/api/search", payload={"query": "913"}, csrf=csrf)
@@ -305,7 +313,7 @@ def _wait_for_fixture_restart() -> None:
         try:
             with urlopen(f"http://127.0.0.1:{FIXTURE_PORT}/i", timeout=2) as response:
                 info = json.loads(response.read())
-            assert info["version"] == "4.1.2"
+            assert info["version"] == _expected_version()
             return
         except OSError:
             if attempt == 29:

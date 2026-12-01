@@ -8,7 +8,7 @@ allowed_origins = ["http://127.0.0.1:8765"]
 base_url = "http://127.0.0.1:4090"
 allowed_origins = ["http://127.0.0.1:4090"]
 backend = "sqlite"
-supported_version = "4.1.2"
+supported_versions = ["4.1.2", "4.2.1"]
 timeout_seconds = 5.0
 
 [refresh]

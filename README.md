@@ -5,14 +5,14 @@ It includes an authenticated minimal homepage, lexical results, MIME and tag
 facets, image gallery, bounded previews, downloads, cursor pagination, and an
 opt-in two-step Trash workflow for explicitly mapped files on the verified
 sist2 contract. Visual CLIP search is disabled.
-The only tested upstream contract is sist2 `4.1.2` with SQLite; see
+The tested upstream contracts are sist2 `4.1.2` and `4.2.1` with SQLite; see
 [the recorded contract](docs/upstream-contract.md).
 
 ## Requirements
 
 - Python 3.13 and [uv](https://docs.astral.sh/uv/)
 - Node.js 24 and pnpm 12.18.0 for the frontend build
-- sist2 4.1.2 using SQLite, for the currently enabled search adapter
+- sist2 4.1.2 or 4.2.1 using SQLite, for the currently enabled search adapter
 - [RepoWise](https://pypi.org/project/repowise/) for the full quality gate
 
 ## Local setup
@@ -62,10 +62,14 @@ uv run pytest tests/integration/test_sist2_contract.py -q
 ```
 
 The contract tests require all three explicit fixture variables. Otherwise,
-they skip and do not count as real integration passes. See the reproduction
-and required Docker isolation checks in
-[`docs/upstream-contract.md`](docs/upstream-contract.md). Python API tests use
-clearly labeled synthetic HTTP mocks.
+they skip and do not count as real integration passes.
+`SEARCH_ARPA_SIST2_FIXTURE_VERSION` and
+`SEARCH_ARPA_SIST2_FIXTURE_IMAGE_DIGEST` select the upstream version and the
+pinned image digest under verification; they default to `4.1.2` and its digest.
+Run the same suite once per supported version with a separate isolated fixture,
+digest, and loopback port. See the reproduction and required Docker isolation
+checks in [`docs/upstream-contract.md`](docs/upstream-contract.md). Python API
+tests use clearly labeled synthetic HTTP mocks.
 
 For deterministic full checks on a committed feature branch:
 
@@ -79,8 +83,8 @@ security, and doc-drift checks.
 
 ## Current limits
 
-- An upstream mismatch disables search; only the pinned `4.1.2` SQLite
-  contract is enabled.
+- An upstream mismatch disables search; only the pinned `4.1.2` and `4.2.1`
+  SQLite contracts are enabled.
 - The app refuses upstream redirects. Archive-member previews and downloads
   are disabled.
 - A thumbnail on sist2 `4.1.2` was labeled JPEG while containing WebP bytes;

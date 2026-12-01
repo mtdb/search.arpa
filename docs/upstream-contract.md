@@ -90,6 +90,10 @@ uv run pytest tests/integration/test_sist2_contract.py -q
 
 Without all three explicit fixture variables, pytest skips the real-fixture
 tests. A skip is not a real integration pass.
+`SEARCH_ARPA_SIST2_FIXTURE_VERSION` and
+`SEARCH_ARPA_SIST2_FIXTURE_IMAGE_DIGEST` select the release and pinned digest
+under test; they default to `4.1.2` and its digest. Use them to repeat the same
+suite against a separately provisioned fixture for another supported version.
 
 ## Observed HTTP behavior
 
@@ -104,10 +108,10 @@ and [`web_fts.c`](https://github.com/sist2app/sist2/blob/34bb2cf2dc150c2c933fd9e
 
 | Route | Verified method and behavior |
 |---|---|
-| `/i` | `GET`, HTTP 200. Reports `version`, `searchBackend`, `indices` and per-index integer `id`, `name`, `root`, `rewriteUrl`, timestamp and `models`. Our fixture reported `4.1.2`, `sqlite`, and no models. This build exposed `/fixture/corpus/` in `root`; treat it as untrusted diagnostic metadata, never as a host authorization path. |
+| `/i` | `GET`, HTTP 200. Reports `version`, `searchBackend`, `indices` and per-index integer `id`, `name`, `root`, `rewriteUrl`, timestamp and `models`. The 4.1.2 and 4.2.1 fixtures both reported `sqlite`, no models, and the same top-level field set. Both builds exposed `/fixture/corpus/` in `root`; treat it as untrusted diagnostic metadata, never as a host authorization path. |
 | `/status` | `GET`, HTTP 500 with SQLite in this fixture. In this version the implementation calls the Elasticsearch status helper even when SQLite search is selected. Do not use it as SQLite health. |
 | `/fts/search` | `POST` JSON, HTTP 200. The original client sends fields such as `pageSize`, `sort`, optional `query`, `fetchAggregations`, `highlight`, `highlightContextSize`, `searchInPath`, filters, and cursor `after`. |
-| `/fts/d/{sid}` | `GET`, HTTP 200 for the tested document and JSON metadata body. Requires the exact composite ID described below; the decimal `_id` used directly returns 404. |
+| `/fts/d/{sid}` | `GET`, HTTP 200 for the tested document and JSON metadata body. Requires the exact composite ID described below; the decimal `_id` used directly returns 404. 4.1.2 returned exactly `name`, `extension`, and `path`. 4.2.1 returned those same fields plus extracted `content` for text documents and `videoc`/`width`/`height` for images; treat the additions as optional and only depend on the required subset. |
 | `/f/{sid}` | `GET`, HTTP 200 for the tested synthetic text and image originals. Text response had `Accept-Ranges: bytes`, `Cache-Control: no-store`, inline disposition, and the correct text MIME. A fresh pinned fixture returned HTTP 206 and exact `Content-Range`/body for `Range: bytes=0-8`. A separate pinned fixture scanned with `--rewrite-url http://127.0.0.1:14155/redirected/` returned HTTP 308 and `Location: http://127.0.0.1:14155/redirected//synthetic-note.txt`; the request did not follow that Location. Do not follow redirects for untrusted rewrites. |
 | `/t/{sid}` | `GET`, HTTP 200 for the generated JPEG thumbnail. Release 4.1.2 returned a WebP (`RIFF` magic) body while labeling it `Content-Type: image/jpeg`; validate/sniff bytes or normalize MIME in the application. |
 | `/fts/mimetypes`, `/fts/dateRange`, `/fts/tags` | Source and original client establish `GET`; not required for the initial lexical slice. |
@@ -149,6 +153,89 @@ verified the configured refresh control and shift selection. The Trash E2E was
 explicitly enabled only for that disposable fixture. Its private GIO Trash and
 mapped synthetic corpus were on the same Btrfs filesystem; the test confirmed
 the synthetic `.trashinfo` original path and only that file's movement.
+
+### sist2 4.2.1 verification — 2026-12-01
+
+The official `sist2app/sist2:4.2.1` image resolved to the amd64 manifest digest
+`sha256:3b9d8043e4a6dda9d92e67d9766ecf865e97721abb1751425adec4398d357e05`.
+A separate isolated fixture was built exactly like the documented 4.1.2 one:
+same synthetic corpus, same `scan`/`sqlite-index`/`web` commands, one `$FIXTURE`
+mount at `/fixture`, fixture-local HOME and XDG directories, the required
+`.search-arpa-synthetic-fixture` marker, and container port 4090 published only
+at `127.0.0.1:14091`. The run used the container
+`search-arpa-421-fixture` with fixture root
+`/tmp/opencode/search-arpa-fixture-421`. The suite's `docker inspect` check
+compares the container image against the configured digest and the mount and
+loopback binding against the fixture on every request.
+
+Observed behavior:
+
+- `/i` reported `version: "4.2.1"`, `searchBackend: "sqlite"`,
+  `indices[0].root: "/fixture/corpus/"`, `indices[0].models: []`, and the same
+  top-level field set as 4.1.2.
+- `/fts/search` returned the same request/response shape. `hit.sort` remains at
+  the hit top level, which is what the adapter's `_sort_values` reads, so
+  cursor pagination is unaffected. `aggregations.total_count`,
+  `aggregations.total_size`, and the `content` highlight entry were present.
+- `/fts/d/{sid}` is an additive change. Text documents also return their
+  extracted `content`; images additionally return `videoc`, `width`, and
+  `height`. `validate_document` reads only `name`, `extension`, and `path`, so
+  no application code changed. The contract test now asserts that required
+  subset instead of exact dictionary equality.
+- `/f/{sid}`, `/t/{sid}`, `/fts/mimetypes`, `/fts/tags`, and `/fts/dateRange`
+  behaved the same as in 4.1.2.
+- OCR text search still found the generated PNG with
+  `{"query": "orange", "searchInPath": false}`. The 4.2.1 OCR output for that
+  synthetic image is noisier (`HETIC OCR PROOF ORANGE ORBTI`), so the suite
+  keeps the single-token query and does not assert the full phrase.
+- `/status` still returned HTTP 500 with SQLite. The app does not use it.
+
+Exact reproduction, using the same synthetic corpus as the 4.1.2 section above
+and a unique `$FIXTURE` directory:
+
+```sh
+docker pull sist2app/sist2@sha256:3b9d8043e4a6dda9d92e67d9766ecf865e97721abb1751425adec4398d357e05
+mkdir -p "$FIXTURE"/{corpus/nested,indexes,home,xdg-config,xdg-cache,xdg-state}
+# Create the synthetic text files, fixed mtimes, JPEG and OCR PNG, and the
+# .search-arpa-synthetic-fixture marker exactly as in the 4.1.2 section.
+docker run --rm --network none --read-only --tmpfs /tmp \
+  -e HOME=/fixture/home -e XDG_CONFIG_HOME=/fixture/xdg-config \
+  -e XDG_CACHE_HOME=/fixture/xdg-cache -e XDG_STATE_HOME=/fixture/xdg-state \
+  -v "$FIXTURE:/fixture" \
+  sist2app/sist2@sha256:3b9d8043e4a6dda9d92e67d9766ecf865e97721abb1751425adec4398d357e05 \
+  scan --threads 1 --ocr-images --ocr-lang eng --thumbnail-count 1 \
+  --name synthetic-main --output /fixture/indexes/main.sist2 /fixture/corpus
+docker run --rm --network none --read-only --tmpfs /tmp \
+  -e HOME=/fixture/home -e XDG_CONFIG_HOME=/fixture/xdg-config \
+  -e XDG_CACHE_HOME=/fixture/xdg-cache -e XDG_STATE_HOME=/fixture/xdg-state \
+  -v "$FIXTURE:/fixture" \
+  sist2app/sist2@sha256:3b9d8043e4a6dda9d92e67d9766ecf865e97721abb1751425adec4398d357e05 \
+  sqlite-index --search-index /fixture/indexes/search.sist2 /fixture/indexes/main.sist2
+docker run -d --name search-arpa-421-fixture --restart=no \
+  -p 127.0.0.1:14091:4090 --read-only --tmpfs /tmp \
+  -e HOME=/fixture/home -e XDG_CONFIG_HOME=/fixture/xdg-config \
+  -e XDG_CACHE_HOME=/fixture/xdg-cache -e XDG_STATE_HOME=/fixture/xdg-state \
+  -v "$FIXTURE:/fixture" \
+  sist2app/sist2@sha256:3b9d8043e4a6dda9d92e67d9766ecf865e97721abb1751425adec4398d357e05 \
+  web --bind 0.0.0.0:4090 --search-index /fixture/indexes/search.sist2 \
+  /fixture/indexes/main.sist2
+SEARCH_ARPA_SIST2_FIXTURE_URL=http://127.0.0.1:14091 \
+SEARCH_ARPA_SIST2_FIXTURE_CONTAINER=search-arpa-421-fixture \
+SEARCH_ARPA_SIST2_FIXTURE_ROOT="$FIXTURE" \
+SEARCH_ARPA_SIST2_FIXTURE_VERSION=4.2.1 \
+SEARCH_ARPA_SIST2_FIXTURE_IMAGE_DIGEST=sha256:3b9d8043e4a6dda9d92e67d9766ecf865e97721abb1751425adec4398d357e05 \
+UV_CACHE_DIR=/tmp/search-arpa-uv-cache uv run pytest tests/integration/test_sist2_contract.py -q
+```
+
+That run completed with **9 passed, 2 skipped**; the skips are the optional
+overlap and archive scenarios that require their own extra environment flags,
+and they are not counted as passes. For the regression comparison, a fresh
+4.1.2 fixture was built from
+`sha256:c855c5f72b5c6d260b096ed0385e97e3abf076fcf1c4e900df0cae35b6b3ef99` with
+the same commands and served as `search-arpa-412-fixture` at
+`127.0.0.1:14092`; the same suite with only the three fixture variables and the
+default version/digest settings also completed with **9 passed, 2 skipped**.
+Both supported versions therefore pass the same contract suite.
 
 ### IDs, paths, previews, and safety limits
 
