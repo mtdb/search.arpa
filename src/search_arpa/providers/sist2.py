@@ -19,6 +19,7 @@ import httpx
 from search_arpa.config import Sist2Config
 
 _MARK_RE = re.compile(r"<mark>(.*?)</mark>", re.DOTALL)
+_ESCAPED_BYTE_RE = re.compile(r"\](\]|[0-9a-fA-F]{2})")
 
 
 class UpstreamError(RuntimeError):
@@ -338,18 +339,15 @@ def normalize_result(
 ) -> SearchResult:
     sid, index_id, archive_member = make_sid(hit)
     source = hit["_source"]
-    raw_name = source.get("name")
-    raw_extension = source.get("extension")
-    raw_path = source.get("path")
-    name = _unescape(raw_name)
-    extension = _unescape(raw_extension)
-    path = _unescape(raw_path)
+    name = _unescape(source.get("name"))
+    extension = _unescape(source.get("extension"))
+    path = _unescape(source.get("path"))
     filename = name if not extension else f"{name}.{extension}"
     display_path = f"{path.rstrip('/')}/{filename}" if path else filename
-    mime = source.get("mime")
-    size = source.get("size")
-    snippet = _normalized_snippet(hit)
-    tags = _normalized_tags(source)
+    raw_mime = source.get("mime")
+    mime = raw_mime if isinstance(raw_mime, str) else None
+    raw_size = source.get("size")
+    size = raw_size if isinstance(raw_size, int) else None
     sort_values = _sort_values(hit)
     return SearchResult(
         ref=encode_ref(
@@ -361,26 +359,27 @@ def normalize_result(
                 name=name,
                 extension=extension,
                 path=path,
-                mime=source.get("mime")
-                if isinstance(source.get("mime"), str)
-                else None,
-                size_bytes=size if isinstance(size, int) and size >= 0 else None,
+                mime=mime,
+                size_bytes=size if size is not None and size >= 0 else None,
             ),
             key,
         ),
         index_id=index_id,
         name=filename,
         display_path=display_path,
-        mime_type=mime if isinstance(mime, str) else None,
-        size_bytes=size if isinstance(size, int) else None,
+        mime_type=mime,
+        size_bytes=size,
         modified_at=_mtime_iso(sort_values, sort_field),
-        snippet=snippet,
-        tags=tags,
-        thumbnail_available=isinstance(source.get("thumbnail"), int)
-        and source.get("thumbnail", 0) > 0,
+        snippet=_normalized_snippet(hit),
+        tags=_normalized_tags(source),
+        thumbnail_available=_has_thumbnail(source.get("thumbnail")),
         archive_member=archive_member,
         sort=sort_values,
     )
+
+
+def _has_thumbnail(value: object) -> bool:
+    return isinstance(value, int) and value > 0
 
 
 def _normalized_snippet(hit: dict[str, Any]) -> list[dict[str, str]] | None:
@@ -419,56 +418,32 @@ def _mtime_iso(sort_values: list[str], sort_field: str | None) -> str | None:
         return None
 
 
-def _unescape(value: Any) -> str:
+def _unescape(value: object) -> str:
     if not isinstance(value, str):
         return ""
-    output = bytearray()
-    position = 0
-    while position < len(value):
-        if (
-            value[position] == "]"
-            and position + 1 < len(value)
-            and value[position + 1] == "]"
-        ):
-            output.extend(b"]")
-            position += 2
-        elif (
-            value[position] == "]"
-            and position + 2 < len(value)
-            and re.fullmatch(r"[0-9a-fA-F]{2}", value[position + 1 : position + 3])
-        ):
-            output.append(int(value[position + 1 : position + 3], 16))
-            position += 3
-        else:
-            output.extend(value[position].encode("utf-8"))
-            position += 1
-    return output.decode("utf-8", errors="replace")
+    return _unescaped_bytes(value).decode("utf-8", errors="replace")
 
 
-def unescape_filesystem_value(value: Any) -> str:
+def unescape_filesystem_value(value: object) -> str:
     """Decode a path field without replacement characters for filesystem use."""
     if not isinstance(value, str):
         raise UpstreamError("sist2 returned an invalid filesystem path")
-    output = bytearray()
-    position = 0
-    while position < len(value):
-        if value.startswith("]]", position):
-            output.extend(b"]")
-            position += 2
-        elif (
-            value[position] == "]"
-            and position + 2 < len(value)
-            and re.fullmatch(r"[0-9a-fA-F]{2}", value[position + 1 : position + 3])
-        ):
-            output.append(int(value[position + 1 : position + 3], 16))
-            position += 3
-        else:
-            output.extend(value[position].encode("utf-8"))
-            position += 1
     try:
-        return output.decode("utf-8", errors="strict")
+        return _unescaped_bytes(value).decode("utf-8")
     except UnicodeDecodeError as error:
         raise UpstreamError("sist2 returned an ambiguous filesystem path") from error
+
+
+def _unescaped_bytes(value: str) -> bytearray:
+    output = bytearray()
+    position = 0
+    for match in _ESCAPED_BYTE_RE.finditer(value):
+        output.extend(value[position : match.start()].encode("utf-8"))
+        escaped = match[1]
+        output.append(ord("]") if escaped == "]" else int(escaped, 16))
+        position = match.end()
+    output.extend(value[position:].encode("utf-8"))
+    return output
 
 
 def _highlight_segments(value: str) -> list[dict[str, str]]:

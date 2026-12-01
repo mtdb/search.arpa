@@ -45,3 +45,13 @@ test("does not stringify an unknown structured error as an object", async () => 
     globalThis.fetch = previousFetch;
   }
 });
+
+test("falls back to the HTTP status when the error body is not JSON", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response("Upstream unavailable", { status: 502 }),
+  );
+
+  await assert.rejects(api.session(), { message: "Request failed (502)" });
+});

@@ -14,69 +14,66 @@ const TOKEN_PATTERN =
   /<\|startoftext\|>|<\|endoftext\|>|'s|'t|'re|'ve|'m|'ll|'d|[\p{L}]+|[\p{N}]|[^\s\p{L}\p{N}]+/gu;
 
 function byteEncoder(): Map<number, string> {
-  const visible = [
+  const visible = new Set([
     ...Array.from({ length: 94 }, (_, index) => index + 33),
     ...Array.from({ length: 12 }, (_, index) => index + 161),
     ...Array.from({ length: 82 }, (_, index) => index + 174),
-  ];
-  const mappedCodepoints = [...visible];
+  ]);
+  const encoder = new Map<number, string>();
+  let nextCodepoint = 256;
   for (let byte = 0; byte < 256; byte += 1) {
-    if (!visible.includes(byte))
-      mappedCodepoints.push(256 + mappedCodepoints.length - visible.length);
+    const codepoint = visible.has(byte) ? byte : nextCodepoint++;
+    encoder.set(byte, String.fromCodePoint(codepoint));
   }
-  const byteValues = [...visible];
-  for (let byte = 0; byte < 256; byte += 1) {
-    if (!visible.includes(byte)) byteValues.push(byte);
-  }
-  return new Map(
-    byteValues.map((byte, index) => [
-      byte,
-      String.fromCodePoint(mappedCodepoints[index]),
-    ]),
-  );
+  return encoder;
 }
 
 const BYTE_ENCODER = byteEncoder();
 
-function adjacentPairs(symbols: string[]): [string, string][] {
-  return symbols.slice(1).map((symbol, index) => [symbols[index], symbol]);
-}
-
 function mergeToken(token: string, ranks: Record<string, number>): string[] {
-  const symbols = Array.from(token);
+  let symbols = Array.from(token);
   if (symbols.length === 0) return [];
   symbols[symbols.length - 1] += "</w>";
 
   while (symbols.length > 1) {
-    const pairs = adjacentPairs(symbols);
-    let bestPair: [string, string] | undefined;
-    let bestRank = Number.POSITIVE_INFINITY;
-    for (const pair of pairs) {
-      const rank = ranks[JSON.stringify(pair)];
-      if (rank !== undefined && rank < bestRank) {
-        bestPair = pair;
-        bestRank = rank;
-      }
-    }
+    const bestPair = lowestRankedPair(symbols, ranks);
     if (!bestPair) break;
-
-    const merged: string[] = [];
-    for (let index = 0; index < symbols.length; ) {
-      if (
-        index + 1 < symbols.length &&
-        symbols[index] === bestPair[0] &&
-        symbols[index + 1] === bestPair[1]
-      ) {
-        merged.push(`${symbols[index]}${symbols[index + 1]}`);
-        index += 2;
-      } else {
-        merged.push(symbols[index]);
-        index += 1;
-      }
-    }
-    symbols.splice(0, symbols.length, ...merged);
+    symbols = mergePair(symbols, bestPair);
   }
   return symbols;
+}
+
+function lowestRankedPair(
+  symbols: string[],
+  ranks: Record<string, number>,
+): [string, string] | undefined {
+  let bestPair: [string, string] | undefined;
+  let bestRank = Number.POSITIVE_INFINITY;
+  for (let index = 1; index < symbols.length; index += 1) {
+    const pair: [string, string] = [symbols[index - 1], symbols[index]];
+    const rank = ranks[JSON.stringify(pair)];
+    if (rank !== undefined && rank < bestRank) {
+      bestPair = pair;
+      bestRank = rank;
+    }
+  }
+  return bestPair;
+}
+
+function mergePair(
+  symbols: string[],
+  [left, right]: [string, string],
+): string[] {
+  const merged: string[] = [];
+  for (let index = 0; index < symbols.length; index += 1) {
+    if (symbols[index] === left && symbols[index + 1] === right) {
+      merged.push(left + right);
+      index += 1;
+    } else {
+      merged.push(symbols[index]);
+    }
+  }
+  return merged;
 }
 
 export function parseClipTokenizer(value: unknown): ClipTokenizerData {

@@ -14,6 +14,7 @@ from search_arpa.providers.sist2 import (
     is_compatible,
     make_sid,
     normalize_result,
+    unescape_filesystem_value,
 )
 
 
@@ -108,6 +109,31 @@ def test_modified_date_uses_verified_unix_mtime_sort_value_only() -> None:
 
     assert sorted_result.modified_at == "2026-01-01T00:00:00Z"
     assert lexical_result.modified_at is None
+
+
+@pytest.mark.parametrize(
+    ("escaped_name", "name"),
+    [
+        ("niño", "niño"),
+        ("caf]C3]a9", "café"),
+        ("report]]20]20final]x]", "report]20 final]x]"),
+    ],
+)
+def test_sist2_escapes_decode_consistently_for_display_and_filesystem(
+    escaped_name: str, name: str
+) -> None:
+    hit = {"_id": "1", "_source": {"index": 0, "name": escaped_name}}
+
+    assert normalize_result(hit, "synthetic-session", b"s" * 32).name == name
+    assert unescape_filesystem_value(escaped_name) == name
+
+
+def test_invalid_escaped_utf8_is_replaced_for_display_and_rejected_for_paths() -> None:
+    hit = {"_id": "1", "_source": {"index": 0, "name": "report]ff"}}
+
+    assert normalize_result(hit, "synthetic-session", b"s" * 32).name == "report�"
+    with pytest.raises(UpstreamError, match="ambiguous filesystem path"):
+        unescape_filesystem_value("report]ff")
 
 
 @pytest.mark.parametrize(

@@ -24,38 +24,35 @@ async function request<T>(
     credentials: "same-origin",
   });
   if (!response.ok) {
+    const fallback = `Request failed (${response.status})`;
     let body: unknown;
     try {
       body = await response.json();
     } catch {
-      // Keep the HTTP status message when a response is not JSON.
+      throw new Error(fallback);
     }
-    throw new Error(formatApiError(body, response.status));
+    throw new Error(apiErrorMessage(body) ?? fallback);
   }
   return (await response.json()) as T;
 }
 
-function formatApiError(body: unknown, status: number): string {
-  const fallback = `Request failed (${status})`;
-  if (typeof body !== "object" || body === null) return fallback;
-
+function apiErrorMessage(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
   const record = body as Record<string, unknown>;
-  const message = textValue(record.message);
-  if (message) return message;
+  return textValue(record.message) ?? formatErrorDetail(record.detail);
+}
 
-  const detail = record.detail;
+function formatErrorDetail(detail: unknown): string | null {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
-    const messages = detail.map(formatValidationIssue).filter(Boolean);
-    if (messages.length > 0) return messages.join("; ");
+    return textValue(
+      detail.map(formatValidationIssue).filter(Boolean).join("; "),
+    );
   }
   if (typeof detail === "object" && detail !== null) {
-    const detailMessage = textValue(
-      (detail as Record<string, unknown>).message,
-    );
-    if (detailMessage) return detailMessage;
+    return textValue((detail as Record<string, unknown>).message);
   }
-  return fallback;
+  return null;
 }
 
 function formatValidationIssue(value: unknown): string {
