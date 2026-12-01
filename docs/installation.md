@@ -115,6 +115,50 @@ The app binds to `127.0.0.1:8765` by default. The default browser origin is
 performed. During frontend development only, allow the Vite origin
 `http://127.0.0.1:5173` in `server.allowed_origins`.
 
+### Optional loopback port-80 proxy
+
+If you want to open the app as `http://search.arpa`, you can optionally use the
+systemd socket-activated proxy examples
+[`deployment/search-arpa-proxy.socket.example`](../deployment/search-arpa-proxy.socket.example)
+and
+[`deployment/search-arpa-proxy.service.example`](../deployment/search-arpa-proxy.service.example).
+This proxy listens only on IPv4 loopback (`127.0.0.1:80`) and forwards to the
+app's default `127.0.0.1:8765`; it does not register the hostname. Configure
+`search.arpa` to resolve to loopback separately. The app's strict origin
+allowlist must include the portless origin `http://search.arpa` exactly; do not
+substitute `http://search.arpa:80`.
+
+Install both example files as system units under
+`/etc/systemd/system/search-arpa-proxy.socket` and
+`/etc/systemd/system/search-arpa-proxy.service`, then reload systemd and enable
+only the socket:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now search-arpa-proxy.socket
+```
+
+Do not enable the service directly. `systemd-socket-proxyd` starts on incoming
+connections and remains active while connections are open; after its last
+connection closes, it stops after the socket's configured idle timeout (the
+systemd default is 2 minutes). The socket remains listening and starts the
+proxy again on the next connection. Port 80 may require administrative
+privileges to bind; the socket unit is managed by the system systemd manager,
+while the proxy service itself has no extra capabilities.
+
+To roll back, stop and disable the socket, then remove the two installed unit
+files and reload systemd:
+
+```sh
+sudo systemctl disable --now search-arpa-proxy.socket
+sudo rm /etc/systemd/system/search-arpa-proxy.socket /etc/systemd/system/search-arpa-proxy.service
+sudo systemctl daemon-reload
+```
+
+The example intentionally listens on IPv4 loopback only. If you also need IPv6
+loopback, add a separate `ListenStream=[::1]:80` entry and verify that nothing
+else is listening on that address and port.
+
 ## Start at login
 
 The example user service at

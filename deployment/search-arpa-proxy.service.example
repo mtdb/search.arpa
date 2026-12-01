@@ -1,0 +1,16 @@
+[Unit]
+Description=search.arpa loopback proxy to 127.0.0.1:8765
+Requires=search-arpa-proxy.socket
+After=search-arpa-proxy.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8765
+DynamicUser=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
