@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { mimeTypesForView } from "./search-filter-utils";
 import type { Facets } from "./types";
 import type { SearchView } from "./useSearchController";
 import type {
@@ -33,13 +34,13 @@ export function useSearchFilters(
       tagOverride = selectedTags,
       indexOverride = selectedIndex,
     ): SearchFilters => {
-      const mimeTypes = (facets?.mime_types ?? [])
-        .map((option) => option.mime_type)
-        .filter((mime) => matchesView(mime, view));
-      if (mimeOverride) mimeTypes.splice(0, mimeTypes.length, mimeOverride);
       return {
         index_ids: indexOverride ? [Number(indexOverride)] : [],
-        mime_types: mimeTypes,
+        mime_types: mimeTypesForView(
+          (facets?.mime_types ?? []).map((option) => option.mime_type),
+          view,
+          mimeOverride,
+        ),
         tags:
           view === "privacy"
             ? tagOverride.filter((tag) => tag.startsWith("pii."))
@@ -85,10 +86,4 @@ export function useSearchFilters(
     setSelectedDateMax,
     filtersFor,
   };
-}
-
-function matchesView(mime: string, view: SearchView): boolean {
-  if (view === "images") return mime.startsWith("image/");
-  if (view === "documents") return !mime.startsWith("image/");
-  return true;
 }

@@ -10,8 +10,6 @@ import type {
 } from "./types";
 import type { SearchSort } from "./useSearchNavigation";
 
-type ApiError = { detail?: string; message?: string };
-
 async function request<T>(
   path: string,
   csrfToken: string | null,
@@ -26,16 +24,61 @@ async function request<T>(
     credentials: "same-origin",
   });
   if (!response.ok) {
-    let message = `Request failed (${response.status})`;
+    let body: unknown;
     try {
-      const error = (await response.json()) as ApiError;
-      message = error.message ?? error.detail ?? message;
+      body = await response.json();
     } catch {
       // Keep the HTTP status message when a response is not JSON.
     }
-    throw new Error(message);
+    throw new Error(formatApiError(body, response.status));
   }
   return (await response.json()) as T;
+}
+
+function formatApiError(body: unknown, status: number): string {
+  const fallback = `Request failed (${status})`;
+  if (typeof body !== "object" || body === null) return fallback;
+
+  const record = body as Record<string, unknown>;
+  const message = textValue(record.message);
+  if (message) return message;
+
+  const detail = record.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail.map(formatValidationIssue).filter(Boolean);
+    if (messages.length > 0) return messages.join("; ");
+  }
+  if (typeof detail === "object" && detail !== null) {
+    const detailMessage = textValue(
+      (detail as Record<string, unknown>).message,
+    );
+    if (detailMessage) return detailMessage;
+  }
+  return fallback;
+}
+
+function formatValidationIssue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value !== "object" || value === null) return "";
+
+  const issue = value as Record<string, unknown>;
+  const message = textValue(issue.msg);
+  if (!message) return "";
+  const location = Array.isArray(issue.loc)
+    ? issue.loc
+        .filter(
+          (part): part is string | number =>
+            typeof part === "string" || typeof part === "number",
+        )
+        .filter((part) => part !== "body")
+        .join(".")
+    : "";
+  return location ? `${location}: ${message}` : message;
+}
+
+function textValue(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 export const api = {

@@ -24,7 +24,7 @@ class LoginRequest(StrictModel):
 
 class SearchFilters(StrictModel):
     index_ids: list[int] = Field(default_factory=list, max_length=20)
-    mime_types: list[str] = Field(default_factory=list, max_length=50)
+    mime_types: list[str] = Field(default_factory=list, max_length=256)
     paths: list[str] = Field(default_factory=list, max_length=20)
     tags: list[str] = Field(default_factory=list, max_length=50)
     size_min: int | None = Field(default=None, ge=0)

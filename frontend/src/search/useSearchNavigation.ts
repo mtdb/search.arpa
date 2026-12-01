@@ -1,5 +1,6 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef } from "react";
+import { mimeTypesForView } from "./search-filter-utils";
 import type { Capabilities, Facets, SearchItem, Session } from "./types";
 import type { SearchView } from "./useSearchController";
 
@@ -176,9 +177,11 @@ function useBrowserHistory(
         false,
         {
           index_ids: next.index ? [Number(next.index)] : [],
-          mime_types: next.mime
-            ? [next.mime]
-            : viewMimeTypes(facets, next.view),
+          mime_types: mimeTypesForView(
+            (facets?.mime_types ?? []).map((option) => option.mime_type),
+            next.view,
+            next.mime,
+          ),
           tags:
             next.view === "privacy"
               ? next.tags.filter((tag) => tag.startsWith("pii."))
@@ -385,14 +388,4 @@ function parseSort(value: string | null): SearchSort {
   return value === "name" || value === "modified" || value === "size"
     ? value
     : "relevance";
-}
-
-function viewMimeTypes(facets: Facets | null, view: SearchView): string[] {
-  return (facets?.mime_types ?? [])
-    .map((option) => option.mime_type)
-    .filter((mime) => {
-      if (view === "images") return mime.startsWith("image/");
-      if (view === "documents") return !mime.startsWith("image/");
-      return true;
-    });
 }

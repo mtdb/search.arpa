@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mimeTypesForView } from "../../src/search/search-filter-utils.ts";
+
+const mimeTypes = [
+  ...Array.from({ length: 97 }, (_, index) => `application/x-type-${index}`),
+  "image/jpeg",
+  "image/png",
+  "text/plain",
+];
+
+test("does not send every MIME facet for All or Privacy searches", () => {
+  assert.deepEqual(mimeTypesForView(mimeTypes, "all", ""), []);
+  assert.deepEqual(mimeTypesForView(mimeTypes, "privacy", ""), []);
+});
+
+test("limits view filters to matching MIME types and honors explicit selection", () => {
+  assert.deepEqual(mimeTypesForView(mimeTypes, "images", ""), [
+    "image/jpeg",
+    "image/png",
+  ]);
+  assert.deepEqual(mimeTypesForView(mimeTypes, "documents", ""), [
+    ...mimeTypes.slice(0, 97),
+    "text/plain",
+  ]);
+  assert.deepEqual(mimeTypesForView(mimeTypes, "documents", "image/jpeg"), [
+    "image/jpeg",
+  ]);
+});

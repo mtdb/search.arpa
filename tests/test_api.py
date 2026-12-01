@@ -21,6 +21,7 @@ from urllib.parse import unquote
 import httpx
 import pytest
 from fastapi import FastAPI, Request
+from pydantic import ValidationError
 
 from search_arpa import main as search_arpa_main
 from search_arpa.api import trash as trash_api
@@ -375,6 +376,27 @@ def test_visual_search_body_matches_pinned_upstream_query_shape() -> None:
     assert body["sortAsc"] is False
     assert body["indexIds"] == [INDEX_ID]
     assert body["mimeTypes"] == ["image/jpeg"]
+
+
+def test_search_accepts_all_mime_facets_from_a_large_index() -> None:
+    mime_types = [f"application/x-type-{index}" for index in range(111)]
+
+    data = SearchRequest.model_validate(
+        {"query": "synthetic", "filters": {"mime_types": mime_types}}
+    )
+
+    assert data.filters.mime_types == mime_types
+    with pytest.raises(ValidationError):
+        SearchRequest.model_validate(
+            {
+                "query": "synthetic",
+                "filters": {
+                    "mime_types": [
+                        f"application/x-type-{index}" for index in range(257)
+                    ]
+                },
+            }
+        )
 
 
 def test_visual_search_is_refused_until_compatibility_is_verified() -> None:
