@@ -717,3 +717,10 @@ so the suite keeps the single-token `orange` query instead of the full phrase.
 `UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --fast` passed
 **8 checks** on the branch, with pytest reporting **83 passed, 13 skipped**.
 Playwright was skipped because no app URL and test-secret were provided.
+
+On branch `feat/verify-sist2-4.2.1` at code commit `31f6a00`,
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache ./scripts/quality.sh --full --base main`
+passed **11 checks in 9 seconds**, including pytest, frontend
+unit/Biome/TypeScript/build, and deterministic RepoWise health, security and
+doc-drift. Playwright was skipped because no app URL and test-secret were
+provided. The informational RepoWise risk score was 8.6 (percentile 93.0).
