@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { SearchControls } from "./SearchControls";
 import { SearchOverlays } from "./SearchOverlays";
 import { SearchResults } from "./SearchResults";
@@ -40,6 +40,7 @@ export function AuthenticatedApp({
   setShowSettings,
   logout,
 }: AuthenticatedAppProps) {
+  const [mode, setMode] = useState<"pages" | "infinite">(() => localStorage.getItem("search-navigation") === "infinite" ? "infinite" : "pages");
   const inputRef = useRef<HTMLInputElement>(null);
   const overlayReturnFocusRef = useRef<HTMLElement | null>(null);
   const setInputRef = useCallback((node: HTMLInputElement | null) => {
@@ -193,6 +194,12 @@ export function AuthenticatedApp({
             trashEnabled={capabilities?.features.trash ?? false}
             trashBusy={trash.trashBusy}
             cursor={search.cursor}
+            page={search.page}
+            pageSize={search.pageSize}
+            mode={mode}
+            onMode={(value) => { setMode(value); localStorage.setItem("search-navigation", value); search.launchSearch(view); }}
+            onPageSize={(size) => { search.setPageSize(size); void search.performSearch(query, view, null, false, undefined, search.selectedSort, 1, size); }}
+            onPage={(number) => { void search.performSearch(query, view, null, false, undefined, search.selectedSort, number); }}
             onPreview={openPreview}
             onToggle={selection.toggleSelection}
             onSelectPage={selection.selectCurrentPage}
@@ -207,6 +214,7 @@ export function AuthenticatedApp({
                 true,
                 undefined,
                 search.selectedSort,
+                search.page + 1,
               )
             }
           />

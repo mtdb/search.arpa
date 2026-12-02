@@ -18,6 +18,12 @@ interface SearchResultsProps {
   trashEnabled: boolean;
   trashBusy: boolean;
   cursor: string | null;
+  page: number;
+  pageSize: number;
+  mode: "pages" | "infinite";
+  onPage: (page: number) => void;
+  onPageSize: (size: number) => void;
+  onMode: (mode: "pages" | "infinite") => void;
   onPreview: (item: SearchItem) => void;
   onToggle: (item: SearchItem, checked: boolean, shiftKey?: boolean) => void;
   onSelectPage: () => void;
@@ -40,7 +46,7 @@ export function SearchResults(props: SearchResultsProps) {
         items={props.items}
         query={props.query}
       />
-      {!props.loading && props.items.length > 0 && (
+      {props.items.length > 0 && (
         <section className="results" aria-live="polite">
           <div className="results-toolbar">
             <p className="result-count">
@@ -51,6 +57,10 @@ export function SearchResults(props: SearchResultsProps) {
               {props.tagged && <span> · tagged results</span>}
             </p>
             <SortControl value={props.sort} onChange={props.onSort} />
+            <div className="results-preferences">
+              <label>Navigation <select aria-label="Navigation" value={props.mode} onChange={(e) => props.onMode(e.currentTarget.value as "pages" | "infinite")}><option value="pages">Pages</option><option value="infinite">Infinite scroll</option></select></label>
+              <label>Results per page <select aria-label="Results per page" value={props.pageSize} onChange={(e) => props.onPageSize(Number(e.currentTarget.value))}><option value={10}>10</option><option value={25}>25</option><option value={30}>30</option><option value={50}>50</option></select></label>
+            </div>
           </div>
           {props.trashEnabled && (
             <div className="page-selection">
@@ -85,16 +95,12 @@ export function SearchResults(props: SearchResultsProps) {
             onClear={props.onClearSelection}
             onPrepare={props.onPrepareTrash}
           />
-          {props.cursor && (
-            <button
-              className="secondary-button next-page"
-              disabled={props.loading}
-              onClick={props.onMore}
-              type="button"
-            >
-              More results
-            </button>
-          )}
+          {props.mode === "pages" && <nav aria-label="Result pages" className="pagination">
+            {props.page > 1 && <button type="button" onClick={() => props.onPage(props.page - 1)}>Previous</button>}
+            {Array.from({ length: Math.min(7, Math.max(props.page, props.total ? Math.ceil(props.total / props.pageSize) : props.page + (props.cursor ? 1 : 0))) }, (_, i) => Math.max(1, props.page - 3) + i).map((number) => <button key={number} type="button" aria-current={number === props.page ? "page" : undefined} disabled={props.loading} onClick={() => props.onPage(number)}>{number}</button>)}
+            {props.cursor && <button type="button" disabled={props.loading} onClick={() => props.onPage(props.page + 1)}>Next</button>}
+          </nav>}
+          {props.mode === "infinite" && props.cursor && <button className="secondary-button next-page" disabled={props.loading} onClick={props.onMore} type="button">More results</button>}
         </section>
       )}
     </>

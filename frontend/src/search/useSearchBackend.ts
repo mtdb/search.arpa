@@ -79,6 +79,9 @@ export function useSearchRequests({
   const [warnings, setWarnings] = useState<string[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(30);
+  const cursorsRef = useRef<(string | null)[]>([null]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
@@ -103,6 +106,8 @@ export function useSearchRequests({
       append = false,
       filterOverride?: SearchFilters,
       sort: SearchSort = "relevance",
+      targetPage = 1,
+      requestedPageSize = pageSize,
     ) => {
       const csrf = session?.csrf_token;
       if (!csrf || !term.trim()) return;
@@ -153,16 +158,28 @@ export function useSearchRequests({
             embedding: await clipEncoderRef.current(term),
           };
         }
-        const result = await api.search(
+        if (targetPage === 1 && !append) cursorsRef.current = [null];
+        let pageCursor = targetPage === 1 ? cursorValue : cursorsRef.current[targetPage - 1] ?? null;
+        let result: SearchResponse;
+        let reached = targetPage === 1 ? 1 : Math.max(1, cursorsRef.current.length);
+        do {
+        result = await api.search(
           csrf,
           term,
           filterOverride ?? filtersFor(view),
-          cursorValue,
+          pageCursor,
           sort,
           visual,
           controller.signal,
+          requestedPageSize,
         );
+        if (result.next_cursor) cursorsRef.current[reached] = result.next_cursor;
+        if (reached >= targetPage || !result.next_cursor) break;
+        pageCursor = result.next_cursor;
+        reached += 1;
+        } while (true);
         if (requestVersion !== requestVersionRef.current) return;
+        setPage(reached);
         applySearchResponse(result, append, setItems, resetSelectionAnchor);
         setWarnings(result.warnings);
         setTotal((previous) => (append ? previous : result.total));
@@ -176,7 +193,7 @@ export function useSearchRequests({
         if (requestVersion === requestVersionRef.current) setLoading(false);
       }
     },
-    [capabilities, filtersFor, resetSelectionAnchor, session, setItems],
+    [capabilities, filtersFor, resetSelectionAnchor, session, setItems, pageSize],
   );
 
   return {
@@ -184,6 +201,9 @@ export function useSearchRequests({
     setWarnings,
     total,
     cursor,
+    page,
+    pageSize,
+    setPageSize,
     loading,
     error,
     setError,

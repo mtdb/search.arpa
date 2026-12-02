@@ -126,10 +126,11 @@ export const api = {
     sort: SearchSort,
     visual?: { model_id: number; embedding: number[] },
     signal?: AbortSignal,
+    pageSize = 30,
   ) =>
     request<SearchResponse>("/api/search", csrf, {
       method: "POST",
-      body: JSON.stringify({ query, filters, cursor, sort, visual }),
+      body: JSON.stringify({ query, filters, cursor, sort, page_size: pageSize, visual }),
       signal,
     }),
   clipAssets: async (csrf: string) => {
