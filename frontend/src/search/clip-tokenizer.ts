@@ -101,27 +101,27 @@ function parseSist2Tokenizer(
   const ranks = Object.create(null) as Record<string, number>;
   const seenRanks = new Set<number>();
   for (const [mergedPair, rank] of Object.entries(mergeRanks)) {
-    const separator = mergedPair.indexOf("`");
-    if (
-      separator < 1 ||
-      mergedPair.indexOf("`", separator + 1) !== -1 ||
-      separator === mergedPair.length - 1 ||
-      typeof rank !== "number" ||
-      !Number.isSafeInteger(rank) ||
-      rank < 0 ||
-      seenRanks.has(rank)
-    ) {
+    const pair = parseSist2MergePair(mergedPair);
+    if (typeof rank !== "number" || !Number.isSafeInteger(rank) || rank < 0) {
       throw tokenizerIncompatible();
     }
-    ranks[
-      JSON.stringify([
-        mergedPair.slice(0, separator),
-        mergedPair.slice(separator + 1),
-      ])
-    ] = rank;
+    if (seenRanks.has(rank)) throw tokenizerIncompatible();
+    ranks[JSON.stringify(pair)] = rank;
     seenRanks.add(rank);
   }
   return { encoder: parseVocabulary(vocabulary), bpe_ranks: ranks };
+}
+
+function parseSist2MergePair(value: string): [string, string] {
+  const separator = value.indexOf("`");
+  if (
+    separator < 1 ||
+    separator === value.length - 1 ||
+    value.indexOf("`", separator + 1) !== -1
+  ) {
+    throw tokenizerIncompatible();
+  }
+  return [value.slice(0, separator), value.slice(separator + 1)];
 }
 
 function getCompatibleBpeModel(value: unknown): {
