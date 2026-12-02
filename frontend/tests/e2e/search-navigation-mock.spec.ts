@@ -83,12 +83,12 @@ test("discloses registered model metadata while keeping Visual unavailable", asy
 
   await expect(
     page.getByText(
-      "Registered models: Synthetic CLIP. Model inference is not verified.",
+      "Registered models: Synthetic CLIP. Local inference assets are not configured.",
     ),
   ).toBeVisible();
   await expect(
     page.getByText(
-      "Visual search is disabled pending model compatibility checks.",
+      "Visual search needs a registered 512-value CLIP model and local encoder/tokenizer files. Trash is disabled.",
     ),
   ).toBeVisible();
 
@@ -97,14 +97,32 @@ test("discloses registered model metadata while keeping Visual unavailable", asy
   await search.fill("synthetic");
   await page.getByRole("button", { name: "Images", exact: true }).click();
   await expect(page).toHaveURL(/view=images/);
-  await expect(
-    page.getByRole("button", { name: "Visual unavailable" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Visual" })).toBeDisabled();
   await expect(
     page.getByText(
-      "Visual search stays disabled until a compatible local encoder, tokenizer, and indexed vectors are verified.",
+      "Visual search needs a registered CLIP model and configured local encoder and tokenizer.",
     ),
   ).toBeVisible();
+});
+
+test("switching to Visual immediately starts a search", async ({ page }) => {
+  await installDelayedSearch(
+    page,
+    [{ id: 1, name: "CLIP", text_encoder_registered: true, size: 512 }],
+    true,
+    true,
+  );
+  await signIn(page);
+  await page.getByLabel("Search local files").fill("playa");
+  await page.getByRole("button", { name: "Images", exact: true }).click();
+  await expect(page).toHaveURL(/view=images/);
+
+  const modelRequest = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/api/clip/model",
+  );
+  await page.getByRole("button", { name: "Visual" }).click();
+  await modelRequest;
+  await expect(page).toHaveURL(/mode=visual/);
 });
 
 test("shows the compatibility reason without sending an unsupported search", async ({
@@ -257,6 +275,7 @@ async function installDelayedSearch(
     size: number | null;
   }[] = [],
   lexicalSearch = true,
+  visualSearch = false,
 ) {
   await page.addInitScript(() => {
     const nativeFetch = window.fetch.bind(window);
@@ -337,7 +356,7 @@ async function installDelayedSearch(
             lexical_search: lexicalSearch,
             thumbnail_preview: true,
             text_preview: true,
-            visual_search: false,
+            visual_search: visualSearch,
             trash: false,
             reconcile: false,
             refresh: false,

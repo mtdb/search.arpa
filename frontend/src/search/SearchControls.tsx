@@ -76,6 +76,7 @@ export function SearchControls(props: SearchControlsProps) {
           {props.view === "images" && (
             <ImageSearchMode
               available={props.capabilities?.features.visual_search ?? false}
+              onLaunch={props.onLaunchSearch}
             />
           )}
           {props.showFilters && (
@@ -164,20 +165,28 @@ function SearchTabs({
   );
 }
 
-function ImageSearchMode({ available }: { available: boolean }) {
+function ImageSearchMode({
+  available,
+  onLaunch,
+}: {
+  available: boolean;
+  onLaunch: (view: SearchView) => void;
+}) {
   const [visual, setVisual] = useState(
     () => new URLSearchParams(window.location.search).get("mode") === "visual",
   );
-  const toggle = () => {
+  const toggle = (nextVisual: boolean) => {
+    if (visual === nextVisual) return;
     const params = new URLSearchParams(window.location.search);
-    if (visual) params.delete("mode");
-    else params.set("mode", "visual");
+    if (nextVisual) params.set("mode", "visual");
+    else params.delete("mode");
     window.history.replaceState(
       {},
       "",
       `${window.location.pathname}?${params.toString()}`,
     );
-    setVisual(!visual);
+    setVisual(nextVisual);
+    onLaunch("images");
   };
   return (
     <fieldset className="image-modes">
@@ -185,7 +194,7 @@ function ImageSearchMode({ available }: { available: boolean }) {
       <button
         aria-pressed={!visual}
         className={!visual ? "active" : ""}
-        onClick={() => visual && toggle()}
+        onClick={() => toggle(false)}
         type="button"
       >
         Text
@@ -195,7 +204,7 @@ function ImageSearchMode({ available }: { available: boolean }) {
         aria-pressed={visual}
         className={visual ? "active" : ""}
         disabled={!available}
-        onClick={() => !visual && available && toggle()}
+        onClick={() => available && toggle(true)}
         title={
           available
             ? "Search images by visual content."
