@@ -205,7 +205,7 @@ test("keeps search controls within a 375px viewport", async ({
   await expect(page).toHaveURL(/view=images/);
   await expect(
     page.getByText(
-      "Visual search stays disabled until a compatible local encoder, tokenizer, and indexed vectors are verified.",
+      "Visual search needs a registered CLIP model and configured local encoder and tokenizer.",
     ),
   ).toBeVisible();
 
