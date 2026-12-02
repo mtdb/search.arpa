@@ -48,20 +48,23 @@ SEARCH_SORTS = {
 }
 
 
-def _has_visual_model(info: dict[str, Any], model_id: int) -> bool:
+def _visual_index_ids(info: dict[str, Any], model_id: int) -> list[int]:
     indices = info.get("indices")
     if not isinstance(indices, list):
-        return False
+        return []
+    result: list[int] = []
     for index in indices:
+        index_id = index.get("id") if isinstance(index, dict) else None
         models = index.get("models") if isinstance(index, dict) else None
-        if isinstance(models, list) and any(
+        has_model = isinstance(models, list) and any(
             isinstance(model, dict)
             and model.get("id") == model_id
             and model.get("size") == 512
             for model in models
-        ):
-            return True
-    return False
+        )
+        if isinstance(index_id, int) and not isinstance(index_id, bool) and has_model:
+            result.append(index_id)
+    return result
 
 
 class SearchRoutes:
@@ -79,13 +82,32 @@ class SearchRoutes:
         self.context.check_origin(request)
         session_id = self.context.require_session(request)
         info = await self.context.compatible_info()
-        if data.visual is not None and not _has_visual_model(
-            info, data.visual.model_id
-        ):
-            raise HTTPException(
-                status_code=503,
-                detail="the requested CLIP model is not registered in sist2",
+        if data.visual is not None:
+            visual_indices = _visual_index_ids(info, data.visual.model_id)
+            if not visual_indices:
+                raise HTTPException(
+                    status_code=503,
+                    detail="the requested CLIP model is not registered in sist2",
+                )
+            selected_indices = data.filters.index_ids
+            allowed_indices = (
+                [index for index in selected_indices if index in visual_indices]
+                if selected_indices
+                else visual_indices
             )
+            if not allowed_indices:
+                raise HTTPException(
+                    status_code=422,
+                    detail="the selected index does not contain this CLIP model",
+                )
+            if allowed_indices != selected_indices:
+                data = data.model_copy(
+                    update={
+                        "filters": data.filters.model_copy(
+                            update={"index_ids": allowed_indices}
+                        )
+                    }
+                )
         fingerprint = cursor_fingerprint(data.model_dump())
         upstream = build_search_body(
             data, fingerprint, session_id, self.context.signing_key
@@ -379,6 +401,9 @@ def build_search_body(
         "highlightContextSize": 100,
     }
     if data.visual is not None:
+        # The text is represented by the CLIP vector in visual mode. Keeping
+        # it as an FTS query would restrict results to lexical matches.
+        body["query"] = ""
         body["model"] = data.visual.model_id
         body["embedding"] = data.visual.embedding
         body["sort"] = "embedding"

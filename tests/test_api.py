@@ -372,6 +372,7 @@ def test_visual_search_body_matches_pinned_upstream_query_shape() -> None:
 
     assert body["model"] == 3
     assert body["embedding"] == embedding
+    assert body["query"] == ""
     assert body["sort"] == "embedding"
     assert body["sortAsc"] is False
     assert body["indexIds"] == [INDEX_ID]
@@ -429,6 +430,43 @@ def test_visual_search_refuses_unregistered_models() -> None:
         assert response.status_code == 503
         assert "not registered" in response.json()["detail"]
         assert [item["path"] for item in upstream_requests] == ["/i"]
+
+    run_api(app, scenario)
+
+
+def test_visual_search_defaults_to_indexes_with_the_requested_model() -> None:
+    transport, upstream_requests = synthetic_transport(
+        models=[
+            {
+                "id": 3,
+                "name": "Synthetic CLIP",
+                "url": "https://fixture.invalid/synthetic.onnx",
+                "size": 512,
+            }
+        ]
+    )
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        response = await client.post(
+            "/api/search",
+            json={
+                "query": "synthetic beach",
+                "visual": {"model_id": 3, "embedding": [0.125] * 512},
+            },
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert response.status_code == 200
+        search_request = next(
+            request for request in upstream_requests if request["path"] == "/fts/search"
+        )
+        assert search_request["body"]["query"] == ""
+        assert search_request["body"]["indexIds"] == [INDEX_ID]
 
     run_api(app, scenario)
 
