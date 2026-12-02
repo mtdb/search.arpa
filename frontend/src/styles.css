@@ -580,6 +580,18 @@ select:focus-visible {
   padding: 12px 0 16px;
   border-bottom: 1px solid #f0f1f2;
 }
+.result-copy {
+  flex: 1;
+  min-width: 0;
+}
+.result-copy span,
+.result-title,
+.metadata,
+.snippet {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .selection-check {
   flex: 0 0 22px;
   padding-top: 4px;
