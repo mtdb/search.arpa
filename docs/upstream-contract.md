@@ -272,7 +272,9 @@ the app's filter mappings: `paths: ["nested"]` matches the relative path
 67-byte synthetic mountain note; and `dateMin`/`dateMax` accept inclusive Unix
 epoch seconds, with an exact `1735689600` range selecting the file assigned
 that mtime. `mimeTypes` and `indexIds` were also exercised. Tags remain
-unverified because no synthetic PII/tag plugin data was produced. The app's
+unverified because no synthetic PII/tag plugin data was produced. PII color-
+suffixed tags are sent to sist2 by their parent path, since sist2's tag filter
+matches descendants of a selected path and excludes exact matches. The app's
 real-HTTP search-after test paged three equal-size records with no duplicate or
 missing names under an unchanged index. Concurrent index mutation remains
 untested. Real app queries also verified an accented `café` phrase and an

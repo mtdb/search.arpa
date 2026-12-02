@@ -403,6 +403,24 @@ def test_search_accepts_all_mime_facets_from_a_large_index() -> None:
         )
 
 
+def test_pii_color_tag_filter_uses_sist2_parent_tag() -> None:
+    data = SearchRequest.model_validate(
+        {
+            "query": "Mauricio",
+            "filters": {"tags": ["pii.detected.#dc2626", "synthetic.tag"]},
+        }
+    )
+
+    body = build_search_body(
+        data,
+        fingerprint="synthetic-fingerprint",
+        session_id="synthetic-session",
+        key=BOOTSTRAP_SECRET,
+    )
+
+    assert body["tags"] == ["pii.detected", "synthetic.tag"]
+
+
 def test_visual_search_refuses_unregistered_models() -> None:
     transport, upstream_requests = synthetic_transport(
         models=[

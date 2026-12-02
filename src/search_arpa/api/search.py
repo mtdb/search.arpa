@@ -425,7 +425,7 @@ def _add_filters(body: dict[str, Any], filters: SearchFilters) -> None:
         ("indexIds", filters.index_ids),
         ("mimeTypes", filters.mime_types),
         ("paths", filters.paths),
-        ("tags", filters.tags),
+        ("tags", [_sist2_tag_filter(tag) for tag in filters.tags]),
         ("sizeMin", filters.size_min),
         ("sizeMax", filters.size_max),
         ("dateMin", filters.date_min),
@@ -434,6 +434,13 @@ def _add_filters(body: dict[str, Any], filters: SearchFilters) -> None:
     for key, value in fields:
         if value:
             body[key] = value
+
+
+def _sist2_tag_filter(tag: str) -> str:
+    """Use the PII tag parent because sist2 matches descendants, not exact tags."""
+    if tag.startswith("pii."):
+        return re.sub(r"\.#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$", "", tag)
+    return tag
 
 
 def decode_cursor(

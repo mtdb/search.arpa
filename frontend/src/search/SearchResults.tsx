@@ -310,7 +310,12 @@ function TextResult({ item, onPreview, selected, onToggle }: ResultProps) {
         {item.tags.length > 0 && (
           <div className="tags">
             {item.tags.map((tag) => (
-              <span key={tag}>{tag}</span>
+              <span
+                className={tag.startsWith("pii.") ? "pii-tag" : undefined}
+                key={tag}
+              >
+                {tag}
+              </span>
             ))}
           </div>
         )}
