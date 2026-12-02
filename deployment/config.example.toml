@@ -11,6 +11,12 @@ backend = "sqlite"
 supported_versions = ["4.1.2", "4.2.1"]
 timeout_seconds = 5.0
 
+[clip]
+# Optional local ViT-B/32 encoder and matching tokenizer.json. Search.arpa
+# never downloads model files during searches.
+# model_path = "/home/mauricio/.local/share/search.arpa/clip-vit-base-patch32-q8.onnx"
+# tokenizer_path = "/home/mauricio/.local/share/search.arpa/tokenizer.json"
+
 [refresh]
 # Disabled unless the operator supplies one fixed local wrapper command.
 command = []

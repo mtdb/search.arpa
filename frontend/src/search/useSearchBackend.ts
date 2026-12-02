@@ -1,6 +1,8 @@
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { loadClipTextEncoder } from "./clip-inference";
+import { parseClipTokenizer } from "./clip-tokenizer";
 import type {
   Capabilities,
   Facets,
@@ -81,6 +83,9 @@ export function useSearchRequests({
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const requestVersionRef = useRef(0);
+  const clipEncoderRef = useRef<((text: string) => Promise<number[]>) | null>(
+    null,
+  );
 
   useEffect(
     () => () => {
@@ -121,12 +126,40 @@ export function useSearchRequests({
       setLoading(true);
       setError(null);
       try {
+        const visualMode =
+          view === "images" &&
+          new URLSearchParams(window.location.search).get("mode") === "visual";
+        let visual: { model_id: number; embedding: number[] } | undefined;
+        if (visualMode) {
+          if (!capabilities?.features.visual_search) {
+            throw new Error(
+              "Configure the local CLIP model and tokenizer to use Visual search.",
+            );
+          }
+          if (!clipEncoderRef.current) {
+            const assets = await api.clipAssets(csrf);
+            clipEncoderRef.current = await loadClipTextEncoder(
+              assets.model,
+              parseClipTokenizer(assets.tokenizer),
+            );
+          }
+          const model = capabilities.models.find(
+            (item) => item.size === 512 && item.text_encoder_registered,
+          );
+          if (!model)
+            throw new Error("No compatible CLIP model is registered in sist2.");
+          visual = {
+            model_id: model.id,
+            embedding: await clipEncoderRef.current(term),
+          };
+        }
         const result = await api.search(
           csrf,
           term,
           filterOverride ?? filtersFor(view),
           cursorValue,
           sort,
+          visual,
           controller.signal,
         );
         if (requestVersion !== requestVersionRef.current) return;

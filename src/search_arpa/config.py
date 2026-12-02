@@ -180,11 +180,28 @@ class RefreshConfig(StrictModel):
         return path
 
 
+class ClipConfig(StrictModel):
+    """Optional local assets used for private CLIP text inference."""
+
+    model_path: Path | None = None
+    tokenizer_path: Path | None = None
+
+    @model_validator(mode="after")
+    def require_asset_pair(self) -> ClipConfig:
+        if (self.model_path is None) != (self.tokenizer_path is None):
+            raise ValueError("CLIP model_path and tokenizer_path must be set together")
+        for path in (self.model_path, self.tokenizer_path):
+            if path is not None and not path.is_absolute():
+                raise ValueError("CLIP asset paths must be absolute")
+        return self
+
+
 class AppConfig(StrictModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
     sist2: Sist2Config = Field(default_factory=Sist2Config)
     filesystem: FilesystemConfig = Field(default_factory=FilesystemConfig)
     refresh: RefreshConfig = Field(default_factory=RefreshConfig)
+    clip: ClipConfig = Field(default_factory=ClipConfig)
 
 
 def load_config(path: Path | None = None) -> AppConfig:

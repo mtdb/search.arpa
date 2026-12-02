@@ -13,6 +13,7 @@ from collections import defaultdict
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
 
 from search_arpa.api.context import ApiContext, valid_sist2_sid
 from search_arpa.providers.sist2 import is_compatible
@@ -29,6 +30,8 @@ class SessionRoutes:
         app.add_api_route("/api/login", self.login, methods=["POST"])
         app.add_api_route("/api/logout", self.logout, methods=["POST"])
         app.add_api_route("/api/capabilities", self.capabilities, methods=["GET"])
+        app.add_api_route("/api/clip/model", self.clip_model, methods=["GET"])
+        app.add_api_route("/api/clip/tokenizer", self.clip_tokenizer, methods=["GET"])
         app.add_api_route("/api/index/status", self.index_status, methods=["GET"])
         app.add_api_route("/api/reconcile", self.reconcile, methods=["POST"])
         app.add_api_route("/api/refresh", self.refresh, methods=["POST"])
@@ -100,7 +103,7 @@ class SessionRoutes:
                 "lexical_search": compatible,
                 "thumbnail_preview": compatible,
                 "text_preview": compatible,
-                "visual_search": False,
+                "visual_search": self._clip_available(models),
                 "trash": self._trash_available(info, indices),
                 "reconcile": self.context.journal is not None,
                 "refresh": self._refresh_available(),
@@ -113,6 +116,34 @@ class SessionRoutes:
                 ),
             },
         }
+
+    def _clip_available(self, models: list[dict[str, Any]]) -> bool:
+        config = self.context.config.clip
+        return (
+            any(item.get("id") == 1 and item.get("size") == 512 for item in models)
+            and config.model_path is not None
+            and config.tokenizer_path is not None
+            and config.model_path.is_file()
+            and config.tokenizer_path.is_file()
+        )
+
+    async def clip_model(self, request: Request) -> FileResponse:
+        self.context.require_session(request, csrf=False)
+        path = self.context.config.clip.model_path
+        if path is None or not path.is_file():
+            raise HTTPException(
+                status_code=404, detail="local CLIP model is unavailable"
+            )
+        return FileResponse(path, media_type="application/octet-stream")
+
+    async def clip_tokenizer(self, request: Request) -> FileResponse:
+        self.context.require_session(request, csrf=False)
+        path = self.context.config.clip.tokenizer_path
+        if path is None or not path.is_file():
+            raise HTTPException(
+                status_code=404, detail="local CLIP tokenizer is unavailable"
+            )
+        return FileResponse(path, media_type="application/json")
 
     def _trash_available(self, info: dict[str, Any], indices: list[Any]) -> bool:
         if not self.context.trash_mutations_verified or os.getuid() == 0:

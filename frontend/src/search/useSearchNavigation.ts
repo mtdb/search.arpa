@@ -306,6 +306,12 @@ function launchSearch(
 function buildSearchUrl(state: SearchUrlState): string {
   const params = new URLSearchParams({ q: state.query });
   if (state.view !== "all") params.set("view", state.view);
+  if (
+    state.view === "images" &&
+    new URLSearchParams(window.location.search).get("mode") === "visual"
+  ) {
+    params.set("mode", "visual");
+  }
   if (state.index) params.set("index_id", state.index);
   if (state.mime) params.set("mime_type", state.mime);
   for (const tag of state.tags) params.append("tag", tag);

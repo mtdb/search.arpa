@@ -4,7 +4,7 @@
 It includes an authenticated minimal homepage, lexical results, MIME and tag
 facets, image gallery, bounded previews, downloads, cursor pagination, and an
 opt-in two-step Trash workflow for explicitly mapped files on the verified
-sist2 contract. Visual CLIP search is disabled.
+sist2 contract. Image content search uses a locally configured CLIP encoder.
 The tested upstream contracts are sist2 `4.1.2` and `4.2.1` with SQLite; see
 [the recorded contract](docs/upstream-contract.md).
 
@@ -90,7 +90,9 @@ security, and doc-drift checks.
 - A thumbnail on sist2 `4.1.2` was labeled JPEG while containing WebP bytes;
   the app sniffs and serves the actual WebP MIME.
 - No compatible CLIP model was present in the fixture, so Visual mode remains
-  disabled.
+  capability-gated until the matching local ONNX encoder and tokenizer paths
+  are configured. The app serves these files from authenticated local API
+  routes and does not download them during searches.
 - Trash is available only when an operator explicitly enables a writable index
   mapping, runs as an unprivileged user, and has GIO available. The example
   configuration keeps mappings read-only. Filesystems and sist2 versions

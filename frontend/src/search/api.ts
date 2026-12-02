@@ -124,13 +124,35 @@ export const api = {
     filters: Record<string, unknown>,
     cursor: string | null,
     sort: SearchSort,
+    visual?: { model_id: number; embedding: number[] },
     signal?: AbortSignal,
   ) =>
     request<SearchResponse>("/api/search", csrf, {
       method: "POST",
-      body: JSON.stringify({ query, filters, cursor, sort }),
+      body: JSON.stringify({ query, filters, cursor, sort, visual }),
       signal,
     }),
+  clipAssets: async (csrf: string) => {
+    const [modelResponse, tokenizerResponse] = await Promise.all([
+      fetch("/api/clip/model", {
+        credentials: "same-origin",
+        headers: { "X-CSRF-Token": csrf },
+      }),
+      fetch("/api/clip/tokenizer", {
+        credentials: "same-origin",
+        headers: { "X-CSRF-Token": csrf },
+      }),
+    ]);
+    if (!modelResponse.ok || !tokenizerResponse.ok) {
+      throw new Error(
+        "Configure the local CLIP model and tokenizer to use Visual search.",
+      );
+    }
+    return {
+      model: await modelResponse.arrayBuffer(),
+      tokenizer: (await tokenizerResponse.json()) as unknown,
+    };
+  },
   preview: (csrf: string, ref: string) =>
     request<Preview>(`/api/files/${encodeURIComponent(ref)}/preview`, csrf),
   prepareTrash: (csrf: string, refs: string[]) =>

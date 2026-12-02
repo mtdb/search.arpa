@@ -1,4 +1,5 @@
 import type { FormEvent, RefCallback } from "react";
+import { useState } from "react";
 import type { Capabilities, Facets } from "./types";
 import type { SearchView } from "./useSearchController";
 
@@ -72,7 +73,11 @@ export function SearchControls(props: SearchControlsProps) {
             onLaunch={props.onLaunchSearch}
             onToggleFilters={props.onToggleFilters}
           />
-          {props.view === "images" && <ImageSearchMode />}
+          {props.view === "images" && (
+            <ImageSearchMode
+              available={props.capabilities?.features.visual_search ?? false}
+            />
+          )}
           {props.showFilters && (
             <FiltersPanel
               view={props.view}
@@ -159,25 +164,52 @@ function SearchTabs({
   );
 }
 
-function ImageSearchMode() {
+function ImageSearchMode({ available }: { available: boolean }) {
+  const [visual, setVisual] = useState(
+    () => new URLSearchParams(window.location.search).get("mode") === "visual",
+  );
+  const toggle = () => {
+    const params = new URLSearchParams(window.location.search);
+    if (visual) params.delete("mode");
+    else params.set("mode", "visual");
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}?${params.toString()}`,
+    );
+    setVisual(!visual);
+  };
   return (
     <fieldset className="image-modes">
       <legend className="sr-only">Image search mode</legend>
-      <button aria-pressed="true" className="active" type="button">
+      <button
+        aria-pressed={!visual}
+        className={!visual ? "active" : ""}
+        onClick={() => visual && toggle()}
+        type="button"
+      >
         Text
       </button>
       <button
         aria-describedby="visual-search-status"
-        disabled
-        title="No compatible local CLIP model is available."
+        aria-pressed={visual}
+        className={visual ? "active" : ""}
+        disabled={!available}
+        onClick={() => !visual && available && toggle()}
+        title={
+          available
+            ? "Search images by visual content."
+            : "Configure local CLIP model and tokenizer."
+        }
         type="button"
       >
-        Visual unavailable
+        Visual
       </button>
       <span>Text search uses filenames and indexed text.</span>
       <span id="visual-search-status">
-        Visual search stays disabled until a compatible local encoder,
-        tokenizer, and indexed vectors are verified.
+        {available
+          ? "Visual search finds images by their contents."
+          : "Visual search needs a registered CLIP model and configured local encoder and tokenizer."}
       </span>
     </fieldset>
   );

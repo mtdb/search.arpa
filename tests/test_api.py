@@ -399,7 +399,7 @@ def test_search_accepts_all_mime_facets_from_a_large_index() -> None:
         )
 
 
-def test_visual_search_is_refused_until_compatibility_is_verified() -> None:
+def test_visual_search_refuses_unregistered_models() -> None:
     transport, upstream_requests = synthetic_transport(
         models=[
             {
@@ -422,13 +422,13 @@ def test_visual_search_is_refused_until_compatibility_is_verified() -> None:
             "/api/search",
             json={
                 "query": "synthetic beach",
-                "visual": {"model_id": 3, "embedding": [0.125] * 512},
+                "visual": {"model_id": 99, "embedding": [0.125] * 512},
             },
             headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
         )
         assert response.status_code == 503
-        assert "compatibility is verified" in response.json()["detail"]
-        assert upstream_requests == []
+        assert "not registered" in response.json()["detail"]
+        assert [item["path"] for item in upstream_requests] == ["/i"]
 
     run_api(app, scenario)
 

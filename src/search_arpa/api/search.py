@@ -48,6 +48,22 @@ SEARCH_SORTS = {
 }
 
 
+def _has_visual_model(info: dict[str, Any], model_id: int) -> bool:
+    indices = info.get("indices")
+    if not isinstance(indices, list):
+        return False
+    for index in indices:
+        models = index.get("models") if isinstance(index, dict) else None
+        if isinstance(models, list) and any(
+            isinstance(model, dict)
+            and model.get("id") == model_id
+            and model.get("size") == 512
+            for model in models
+        ):
+            return True
+    return False
+
+
 class SearchRoutes:
     def __init__(self, context: ApiContext) -> None:
         self.context = context
@@ -62,14 +78,14 @@ class SearchRoutes:
     async def search(self, request: Request, data: SearchRequest) -> dict[str, Any]:
         self.context.check_origin(request)
         session_id = self.context.require_session(request)
-        if data.visual is not None:
+        info = await self.context.compatible_info()
+        if data.visual is not None and not _has_visual_model(
+            info, data.visual.model_id
+        ):
             raise HTTPException(
                 status_code=503,
-                detail=(
-                    "visual search is disabled until model compatibility is verified"
-                ),
+                detail="the requested CLIP model is not registered in sist2",
             )
-        info = await self.context.compatible_info()
         fingerprint = cursor_fingerprint(data.model_dump())
         upstream = build_search_body(
             data, fingerprint, session_id, self.context.signing_key
