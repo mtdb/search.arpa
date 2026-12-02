@@ -21,7 +21,8 @@ export type SearchUrlState = {
   query: string;
   view: SearchView;
   index: string;
-  mime: string;
+  mime: string[];
+  mimeMode: "include" | "exclude";
   tags: string[];
   sort: SearchSort;
   path: string;
@@ -54,12 +55,14 @@ interface SearchNavigationOptions {
   setWarnings: Dispatch<SetStateAction<string[]>>;
   filtersFor: (
     view: SearchView,
-    mime?: string,
+    mime?: string[],
+    mimeMode?: "include" | "exclude",
     tags?: string[],
     index?: string,
   ) => SearchFilters;
   selectedIndex: string;
-  selectedMime: string;
+  selectedMime: string[];
+  selectedMimeMode: "include" | "exclude";
   selectedTags: string[];
   selectedSort: SearchSort;
   selectedPath: string;
@@ -68,7 +71,8 @@ interface SearchNavigationOptions {
   selectedDateMin: string;
   selectedDateMax: string;
   setSelectedIndex: Dispatch<SetStateAction<string>>;
-  setSelectedMime: Dispatch<SetStateAction<string>>;
+  setSelectedMime: Dispatch<SetStateAction<string[]>>;
+  setSelectedMimeMode: Dispatch<SetStateAction<"include" | "exclude">>;
   setSelectedTags: Dispatch<SetStateAction<string[]>>;
   setSelectedSort: Dispatch<SetStateAction<SearchSort>>;
   setSelectedPath: Dispatch<SetStateAction<string>>;
@@ -139,6 +143,7 @@ function useBrowserHistory(
     setQuery,
     setSelectedIndex,
     setSelectedMime,
+    setSelectedMimeMode,
     setSelectedTags,
     setSelectedSort,
     setSelectedPath,
@@ -158,6 +163,7 @@ function useBrowserHistory(
       clearSelection();
       setSelectedIndex(next.index);
       setSelectedMime(next.mime);
+      setSelectedMimeMode(next.mimeMode);
       setSelectedTags(next.tags);
       setSelectedSort(next.sort);
       setSelectedPath(next.path);
@@ -181,6 +187,7 @@ function useBrowserHistory(
             (facets?.mime_types ?? []).map((option) => option.mime_type),
             next.view,
             next.mime,
+            next.mimeMode,
           ),
           tags:
             next.view === "privacy"
@@ -205,6 +212,7 @@ function useBrowserHistory(
     setQuery,
     setSelectedIndex,
     setSelectedMime,
+    setSelectedMimeMode,
     setSelectedTags,
     setSelectedSort,
     setSelectedPath,
@@ -232,10 +240,12 @@ function launchSearch(
     clearSelection,
     setSelectedIndex,
     setSelectedMime,
+    setSelectedMimeMode,
     setSelectedTags,
     setSelectedSort,
     selectedIndex,
     selectedMime,
+    selectedMimeMode,
     selectedTags,
     selectedSort,
     selectedPath,
@@ -250,7 +260,8 @@ function launchSearch(
   if (!term) return;
   const changed = nextView !== view;
   const index = nextView === view ? selectedIndex : "";
-  const mime = nextView === view ? selectedMime : "";
+  const mime = nextView === view ? selectedMime : [];
+  const mimeMode = nextView === view ? selectedMimeMode : "include";
   const tags = nextView === view ? selectedTags : [];
   const sort = sortOverride ?? selectedSort;
   window.history.pushState(
@@ -261,6 +272,7 @@ function launchSearch(
       view: nextView,
       index,
       mime,
+      mimeMode,
       tags,
       sort,
       path: selectedPath,
@@ -274,7 +286,8 @@ function launchSearch(
   setWarnings([]);
   clearSelection();
   if (changed) {
-    setSelectedMime("");
+    setSelectedMime([]);
+    setSelectedMimeMode("include");
     setSelectedTags([]);
     setSelectedIndex("");
   }
@@ -289,7 +302,8 @@ function launchSearch(
     {
       ...filtersFor(
         nextView,
-        changed ? "" : selectedMime,
+        changed ? [] : selectedMime,
+        changed ? "include" : selectedMimeMode,
         changed ? [] : selectedTags,
         changed ? "" : selectedIndex,
       ),
@@ -313,7 +327,8 @@ function buildSearchUrl(state: SearchUrlState): string {
     params.set("mode", "visual");
   }
   if (state.index) params.set("index_id", state.index);
-  if (state.mime) params.set("mime_type", state.mime);
+  for (const mime of state.mime) params.append("mime_type", mime);
+  if (state.mimeMode === "exclude" && state.mime.length) params.set("mime_mode", "exclude");
   for (const tag of state.tags) params.append("tag", tag);
   if (state.sort !== "relevance") params.set("sort", state.sort);
   if (state.path) params.set("path", state.path);
@@ -348,7 +363,8 @@ export function readSearchUrl(): SearchUrlState {
         ? view
         : "all",
     index: /^\d+$/.test(index) ? index : "",
-    mime: params.get("mime_type") ?? "",
+    mime: [...new Set(params.getAll("mime_type").filter(Boolean))],
+    mimeMode: params.get("mime_mode") === "exclude" ? "exclude" : "include",
     tags: params.getAll("tag"),
     sort: parseSort(params.get("sort")),
     path: params.get("path") ?? "",

@@ -19,6 +19,7 @@ export function useSearchFilters(
 ) {
   const [selectedIndex, setSelectedIndex] = useState(initial.index);
   const [selectedMime, setSelectedMime] = useState(initial.mime);
+  const [selectedMimeMode, setSelectedMimeMode] = useState(initial.mimeMode);
   const [selectedTags, setSelectedTags] = useState<string[]>(initial.tags);
   const [selectedSort, setSelectedSort] = useState<SearchSort>(initial.sort);
   const [selectedPath, setSelectedPath] = useState(initial.path);
@@ -31,6 +32,7 @@ export function useSearchFilters(
     (
       view: SearchView,
       mimeOverride = selectedMime,
+      mimeModeOverride = selectedMimeMode,
       tagOverride = selectedTags,
       indexOverride = selectedIndex,
     ): SearchFilters => {
@@ -44,6 +46,7 @@ export function useSearchFilters(
           (facets?.mime_types ?? []).map((option) => option.mime_type),
           view,
           mimeOverride,
+          mimeModeOverride,
         ),
         tags:
           view === "privacy"
@@ -66,6 +69,7 @@ export function useSearchFilters(
       selectedDateMin,
       selectedIndex,
       selectedMime,
+      selectedMimeMode,
       selectedPath,
       selectedSizeMax,
       selectedSizeMin,
@@ -78,6 +82,8 @@ export function useSearchFilters(
     setSelectedIndex,
     selectedMime,
     setSelectedMime,
+    selectedMimeMode,
+    setSelectedMimeMode,
     selectedTags,
     setSelectedTags,
     selectedSort,

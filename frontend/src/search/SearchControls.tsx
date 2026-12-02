@@ -11,7 +11,8 @@ interface SearchControlsProps {
   facets: Facets | null;
   showFilters: boolean;
   selectedIndex: string;
-  selectedMime: string;
+  selectedMime: string[];
+  selectedMimeMode: "include" | "exclude";
   selectedTags: string[];
   selectedPath: string;
   selectedSizeMin: string;
@@ -24,7 +25,8 @@ interface SearchControlsProps {
   onLaunchSearch: (view: SearchView) => void;
   onToggleFilters: () => void;
   onSelectedIndex: (value: string) => void;
-  onSelectedMime: (value: string) => void;
+  onSelectedMime: (value: string[]) => void;
+  onSelectedMimeMode: (value: "include" | "exclude") => void;
   onSelectedTags: (value: string[]) => void;
   onSelectedPath: (value: string) => void;
   onSelectedSizeMin: (value: string) => void;
@@ -86,6 +88,7 @@ export function SearchControls(props: SearchControlsProps) {
               facets={props.facets}
               selectedIndex={props.selectedIndex}
               selectedMime={props.selectedMime}
+              selectedMimeMode={props.selectedMimeMode}
               selectedTags={props.selectedTags}
               selectedPath={props.selectedPath}
               selectedSizeMin={props.selectedSizeMin}
@@ -94,6 +97,7 @@ export function SearchControls(props: SearchControlsProps) {
               selectedDateMax={props.selectedDateMax}
               onSelectedIndex={props.onSelectedIndex}
               onSelectedMime={props.onSelectedMime}
+              onSelectedMimeMode={props.onSelectedMimeMode}
               onSelectedTags={props.onSelectedTags}
               onSelectedPath={props.onSelectedPath}
               onSelectedSizeMin={props.onSelectedSizeMin}
@@ -229,7 +233,8 @@ interface FiltersPanelProps {
   capabilities: Capabilities | null;
   facets: Facets | null;
   selectedIndex: string;
-  selectedMime: string;
+  selectedMime: string[];
+  selectedMimeMode: "include" | "exclude";
   selectedTags: string[];
   selectedPath: string;
   selectedSizeMin: string;
@@ -237,7 +242,8 @@ interface FiltersPanelProps {
   selectedDateMin: string;
   selectedDateMax: string;
   onSelectedIndex: (value: string) => void;
-  onSelectedMime: (value: string) => void;
+  onSelectedMime: (value: string[]) => void;
+  onSelectedMimeMode: (value: "include" | "exclude") => void;
   onSelectedTags: (value: string[]) => void;
   onSelectedPath: (value: string) => void;
   onSelectedSizeMin: (value: string) => void;
@@ -249,6 +255,7 @@ interface FiltersPanelProps {
 }
 
 function FiltersPanel(props: FiltersPanelProps) {
+  const [mimeSearch, setMimeSearch] = useState("");
   const invalidSizeInput = [props.selectedSizeMin, props.selectedSizeMax].some(
     (value) => value !== "" && !isNonNegativeInteger(value),
   );
@@ -276,20 +283,71 @@ function FiltersPanel(props: FiltersPanelProps) {
           ))}
         </select>
       </label>
-      <label>
-        File type
-        <select
-          value={props.selectedMime}
-          onChange={(event) => props.onSelectedMime(event.target.value)}
-        >
-          <option value="">All verified types</option>
-          {(props.facets?.mime_types ?? []).map((option) => (
-            <option key={option.mime_type} value={option.mime_type}>
-              {option.mime_type} ({option.count})
-            </option>
-          ))}
-        </select>
-      </label>
+      <details className="file-type-filter">
+        <summary>
+          File type{" "}
+          <span>
+            {props.selectedMime.length
+              ? `${props.selectedMime.length} selected`
+              : "Any"}
+          </span>
+        </summary>
+        <div className="file-type-menu">
+          <fieldset className="file-type-mode">
+            <legend>Mode</legend>
+            {(["include", "exclude"] as const).map((mode) => (
+              <button
+                aria-pressed={props.selectedMimeMode === mode}
+                key={mode}
+                onClick={() => props.onSelectedMimeMode(mode)}
+                type="button"
+              >
+                {mode === "include" ? "Include" : "Exclude"}
+              </button>
+            ))}
+          </fieldset>
+          <input
+            aria-label="Search file types"
+            onChange={(event) => setMimeSearch(event.currentTarget.value)}
+            placeholder="Find a file type"
+            type="search"
+            value={mimeSearch}
+          />
+          <div className="file-type-options">
+            {(props.facets?.mime_types ?? [])
+              .filter((option) =>
+                option.mime_type
+                  .toLowerCase()
+                  .includes(mimeSearch.toLowerCase()),
+              )
+              .map((option) => (
+                <label key={option.mime_type}>
+                  <input
+                    checked={props.selectedMime.includes(option.mime_type)}
+                    disabled={
+                      props.selectedMimeMode === "exclude" &&
+                      props.selectedMime.length >=
+                        (props.facets?.mime_types.length ?? 0) - 1 &&
+                      !props.selectedMime.includes(option.mime_type)
+                    }
+                    onChange={(event) =>
+                      props.onSelectedMime(
+                        event.target.checked
+                          ? [...props.selectedMime, option.mime_type]
+                          : props.selectedMime.filter(
+                              (mime) => mime !== option.mime_type,
+                            ),
+                      )
+                    }
+                    type="checkbox"
+                  />
+                  <span>{option.mime_type}</span>
+                  <small>{option.count}</small>
+                </label>
+              ))}
+          </div>
+        </div>
+      </details>
       <label>
         {props.view === "privacy" ? "PII tag" : "Tag"}
         <select

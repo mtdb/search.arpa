@@ -10,20 +10,22 @@ const mimeTypes = [
 ];
 
 test("does not send every MIME facet for All or Privacy searches", () => {
-  assert.deepEqual(mimeTypesForView(mimeTypes, "all", ""), []);
-  assert.deepEqual(mimeTypesForView(mimeTypes, "privacy", ""), []);
+  assert.deepEqual(mimeTypesForView(mimeTypes, "all", []), []);
+  assert.deepEqual(mimeTypesForView(mimeTypes, "privacy", []), []);
 });
 
 test("limits view filters to matching MIME types and honors explicit selection", () => {
-  assert.deepEqual(mimeTypesForView(mimeTypes, "images", ""), [
+  assert.deepEqual(mimeTypesForView(mimeTypes, "images", []), [
     "image/jpeg",
     "image/png",
   ]);
-  assert.deepEqual(mimeTypesForView(mimeTypes, "documents", ""), [
+  assert.deepEqual(mimeTypesForView(mimeTypes, "documents", []), [
     ...mimeTypes.slice(0, 97),
     "text/plain",
   ]);
-  assert.deepEqual(mimeTypesForView(mimeTypes, "documents", "image/jpeg"), [
+  assert.deepEqual(mimeTypesForView(mimeTypes, "all", ["image/jpeg", "text/plain"]), [
     "image/jpeg",
+    "text/plain",
   ]);
+  assert.deepEqual(mimeTypesForView(mimeTypes, "all", ["image/jpeg"], "exclude"), mimeTypes.filter((mime) => mime !== "image/jpeg"));
 });

@@ -115,6 +115,7 @@ export function AuthenticatedApp({
           showFilters={search.showFilters}
           selectedIndex={search.selectedIndex}
           selectedMime={search.selectedMime}
+          selectedMimeMode={search.selectedMimeMode}
           selectedTags={search.selectedTags}
           selectedPath={search.selectedPath}
           selectedSizeMin={search.selectedSizeMin}
@@ -135,6 +136,10 @@ export function AuthenticatedApp({
           }}
           onSelectedMime={(value) => {
             search.setSelectedMime(value);
+            selection.clearSelection();
+          }}
+          onSelectedMimeMode={(value) => {
+            search.setSelectedMimeMode(value);
             selection.clearSelection();
           }}
           onSelectedTags={(value) => {
@@ -163,7 +168,8 @@ export function AuthenticatedApp({
           }}
           onClearFilters={() => {
             search.setSelectedIndex("");
-            search.setSelectedMime("");
+            search.setSelectedMime([]);
+            search.setSelectedMimeMode("include");
             search.setSelectedTags([]);
             search.setSelectedPath("");
             search.setSelectedSizeMin("");
