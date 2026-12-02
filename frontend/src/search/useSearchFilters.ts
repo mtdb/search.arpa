@@ -34,6 +34,10 @@ export function useSearchFilters(
       tagOverride = selectedTags,
       indexOverride = selectedIndex,
     ): SearchFilters => {
+      const piiTags = tagOverride.filter((tag) => tag.startsWith("pii."));
+      const hasPiiTags = (facets?.tags ?? []).some((option) =>
+        option.tag.startsWith("pii."),
+      );
       return {
         index_ids: indexOverride ? [Number(indexOverride)] : [],
         mime_types: mimeTypesForView(
@@ -43,7 +47,11 @@ export function useSearchFilters(
         ),
         tags:
           view === "privacy"
-            ? tagOverride.filter((tag) => tag.startsWith("pii."))
+            ? piiTags.length > 0
+              ? piiTags
+              : hasPiiTags
+                ? ["pii"]
+                : []
             : tagOverride,
         paths: selectedPath ? [selectedPath] : [],
         size_min: parseNonNegativeInteger(selectedSizeMin),

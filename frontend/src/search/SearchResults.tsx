@@ -178,7 +178,8 @@ function Messages({
         privacyTagCount > 0 &&
         selectedTags.length === 0 && (
           <p className="quiet result-message">
-            Choose a PII tag in Filters to search for it.
+            Showing all files with PII tags. Choose a PII tag in Filters to
+            narrow the results.
           </p>
         )}
       {loading && (

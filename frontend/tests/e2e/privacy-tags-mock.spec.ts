@@ -1,28 +1,32 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-test("privacy search offers only available PII tags and filters by selection", async ({
+test("privacy search shows all PII-tagged files and filters by selection", async ({
   page,
 }) => {
   const mock = await installPrivacyMocks(page, [
-    { tag: "pii.email", count: 2 },
+    { tag: "pii.email.#e11d48", count: 2 },
     { tag: "clip.landscape", count: 4 },
   ]);
 
   await page.goto("/search?q=synthetic&view=privacy");
+  const allPiiSearch = mock.waitForSearchWithTags(["pii"]);
   await expect(
-    page.getByText("Choose a PII tag in Filters to search for it."),
+    page.getByText(
+      "Showing all files with PII tags. Choose a PII tag in Filters to narrow the results.",
+    ),
   ).toBeVisible();
+  await allPiiSearch;
   await page.getByRole("button", { name: "Filters" }).click();
 
   const tagFilter = page.getByLabel("PII tag");
   await expect(tagFilter.locator("option")).toHaveText([
     "Any tag",
-    "pii.email (2)",
+    "pii.email.#e11d48 (2)",
   ]);
-  await tagFilter.selectOption("pii.email");
+  await tagFilter.selectOption("pii.email.#e11d48");
 
-  const selectedSearch = mock.waitForSearchWithTags(["pii.email"]);
+  const selectedSearch = mock.waitForSearchWithTags(["pii.email.#e11d48"]);
   await page.getByRole("button", { name: "Apply" }).click();
   await selectedSearch;
 });
