@@ -231,6 +231,9 @@ def test_login_csrf_and_read_only_capabilities() -> None:
     async def scenario(client: httpx.AsyncClient) -> None:
         health = await client.get("/api/health")
         assert health.json() == {"status": "ok"}
+        csp = health.headers["content-security-policy"]
+        assert "'wasm-unsafe-eval'" in csp
+        assert "'unsafe-eval'" not in csp
         unauthenticated = await client.get("/api/capabilities")
         assert unauthenticated.status_code == 401
         unauthenticated_index_status = await client.get("/api/index/status")
