@@ -1,12 +1,16 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef } from "react";
-import { mimeTypesForView } from "./search-filter-utils";
+import {
+  mimeTypesForView,
+  mimeTypesMatchNoResults,
+} from "./search-filter-utils";
 import type { Capabilities, Facets, SearchItem, Session } from "./types";
 import type { SearchView } from "./useSearchController";
 
 export type SearchFilters = {
   index_ids: number[];
   mime_types: string[];
+  mime_types_match_none?: boolean;
   paths: string[];
   tags: string[];
   size_min: number | null;
@@ -176,6 +180,15 @@ function useBrowserHistory(
         return;
       }
       started.current = true;
+      const mimeTypes = (facets?.mime_types ?? []).map(
+        (option) => option.mime_type,
+      );
+      const mimeTypesMatchNone = mimeTypesMatchNoResults(
+        mimeTypes,
+        next.view,
+        next.mime,
+        next.mimeMode,
+      );
       void performSearch(
         next.query,
         next.view,
@@ -184,11 +197,12 @@ function useBrowserHistory(
         {
           index_ids: next.index ? [Number(next.index)] : [],
           mime_types: mimeTypesForView(
-            (facets?.mime_types ?? []).map((option) => option.mime_type),
+            mimeTypes,
             next.view,
             next.mime,
             next.mimeMode,
           ),
+          ...(mimeTypesMatchNone ? { mime_types_match_none: true } : {}),
           tags:
             next.view === "privacy"
               ? next.tags.filter((tag) => tag.startsWith("pii."))
@@ -316,7 +330,8 @@ function buildSearchUrl(state: SearchUrlState): string {
   }
   if (state.index) params.set("index_id", state.index);
   for (const mime of state.mime) params.append("mime_type", mime);
-  if (state.mimeMode === "exclude" && state.mime.length) params.set("mime_mode", "exclude");
+  if (state.mimeMode === "exclude" && state.mime.length)
+    params.set("mime_mode", "exclude");
   for (const tag of state.tags) params.append("tag", tag);
   if (state.sort !== "relevance") params.set("sort", state.sort);
   if (state.path) params.set("path", state.path);

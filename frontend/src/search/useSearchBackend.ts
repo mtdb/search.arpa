@@ -124,6 +124,22 @@ export function useSearchRequests({
         }
         return;
       }
+      const filters = filterOverride ?? filtersFor(view);
+      if (filters.mime_types_match_none) {
+        requestVersionRef.current += 1;
+        controllerRef.current?.abort();
+        controllerRef.current = null;
+        setItems([]);
+        resetSelectionAnchor();
+        setWarnings([]);
+        setTotal(0);
+        setCursor(null);
+        setPage(1);
+        cursorsRef.current = [null];
+        setLoading(false);
+        setError(null);
+        return;
+      }
       const requestVersion = ++requestVersionRef.current;
       controllerRef.current?.abort();
       const controller = new AbortController();
@@ -159,26 +175,34 @@ export function useSearchRequests({
           };
         }
         if (targetPage === 1 && !append) cursorsRef.current = [null];
-        let pageCursor = targetPage === 1 ? cursorValue : cursorsRef.current[targetPage - 1] ?? null;
-        let result: SearchResponse;
-        let reached = targetPage === 1 ? 1 : Math.max(1, cursorsRef.current.length);
-        do {
-        result = await api.search(
-          csrf,
-          term,
-          filterOverride ?? filtersFor(view),
-          pageCursor,
-          sort,
-          visual,
-          controller.signal,
-          requestedPageSize,
-        );
-        if (result.next_cursor) cursorsRef.current[reached] = result.next_cursor;
-        if (reached >= targetPage || !result.next_cursor) break;
-        pageCursor = result.next_cursor;
-        reached += 1;
-        } while (true);
-        if (requestVersion !== requestVersionRef.current) return;
+        let pageCursor =
+          targetPage === 1
+            ? cursorValue
+            : (cursorsRef.current[targetPage - 1] ?? null);
+        let result: SearchResponse | undefined;
+        let reached =
+          targetPage === 1 ? 1 : Math.max(1, cursorsRef.current.length);
+        while (
+          result === undefined ||
+          (reached < targetPage && Boolean(result.next_cursor))
+        ) {
+          result = await api.search(
+            csrf,
+            term,
+            filters,
+            pageCursor,
+            sort,
+            visual,
+            controller.signal,
+            requestedPageSize,
+          );
+          if (result.next_cursor)
+            cursorsRef.current[reached] = result.next_cursor;
+          if (reached >= targetPage || !result.next_cursor) break;
+          pageCursor = result.next_cursor;
+          reached += 1;
+        }
+        if (!result || requestVersion !== requestVersionRef.current) return;
         setPage(reached);
         applySearchResponse(result, append, setItems, resetSelectionAnchor);
         setWarnings(result.warnings);
@@ -193,7 +217,14 @@ export function useSearchRequests({
         if (requestVersion === requestVersionRef.current) setLoading(false);
       }
     },
-    [capabilities, filtersFor, resetSelectionAnchor, session, setItems, pageSize],
+    [
+      capabilities,
+      filtersFor,
+      resetSelectionAnchor,
+      session,
+      setItems,
+      pageSize,
+    ],
   );
 
   return {

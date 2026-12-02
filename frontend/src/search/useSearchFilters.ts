@@ -1,5 +1,8 @@
 import { useCallback, useState } from "react";
-import { mimeTypesForView } from "./search-filter-utils";
+import {
+  mimeTypesForView,
+  mimeTypesMatchNoResults,
+} from "./search-filter-utils";
 import type { Facets } from "./types";
 import type { SearchView } from "./useSearchController";
 import type {
@@ -40,14 +43,25 @@ export function useSearchFilters(
       const hasPiiTags = (facets?.tags ?? []).some((option) =>
         option.tag.startsWith("pii."),
       );
+      const mimeTypes = (facets?.mime_types ?? []).map(
+        (option) => option.mime_type,
+      );
       return {
         index_ids: indexOverride ? [Number(indexOverride)] : [],
         mime_types: mimeTypesForView(
-          (facets?.mime_types ?? []).map((option) => option.mime_type),
+          mimeTypes,
           view,
           mimeOverride,
           mimeModeOverride,
         ),
+        ...(mimeTypesMatchNoResults(
+          mimeTypes,
+          view,
+          mimeOverride,
+          mimeModeOverride,
+        )
+          ? { mime_types_match_none: true }
+          : {}),
         tags:
           view === "privacy"
             ? piiTags.length > 0

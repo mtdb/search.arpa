@@ -82,6 +82,36 @@ test("switching search tabs preserves selected filters", async ({ page }) => {
   await expect(page.getByLabel("Index")).toHaveValue("1");
 });
 
+test("a PDF filter in Images produces no results", async ({ page }) => {
+  await installDelayedSearch(page, [], true, false, [
+    { mime_type: "application/pdf", count: 2 },
+    { mime_type: "image/jpeg", count: 1 },
+  ]);
+  await signIn(page);
+  await page.getByLabel("Search local files").fill("synthetic");
+  await page.getByRole("button", { name: "Images", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "synthetic-result.txt" }),
+  ).toBeVisible();
+
+  const searchRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/search") {
+      searchRequests.push(request.url());
+    }
+  });
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByLabel("Search file types").fill("pdf");
+  await page.getByLabel("application/pdf").check();
+  await page.getByRole("button", { name: "Apply" }).click();
+
+  await expect(
+    page.getByRole("button", { name: "synthetic-result.txt" }),
+  ).toHaveCount(0);
+  await expect(page.getByText("0 results", { exact: true })).toBeVisible();
+  expect(searchRequests).toEqual([]);
+});
+
 test("discloses registered model metadata while keeping Visual unavailable", async ({
   page,
 }) => {
@@ -291,6 +321,7 @@ async function installDelayedSearch(
   }[] = [],
   lexicalSearch = true,
   visualSearch = false,
+  mimeTypes: { mime_type: string; count: number }[] = [],
 ) {
   await page.addInitScript(() => {
     const nativeFetch = window.fetch.bind(window);
@@ -383,7 +414,7 @@ async function installDelayedSearch(
       });
     }
     if (path === "/api/facets") {
-      return route.fulfill({ json: { mime_types: [], tags: [] } });
+      return route.fulfill({ json: { mime_types: mimeTypes, tags: [] } });
     }
     if (path === "/api/index/status") {
       return route.fulfill({
