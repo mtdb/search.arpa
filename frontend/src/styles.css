@@ -289,6 +289,7 @@ select:focus-visible {
   padding: 0;
   background: transparent;
   color: #5f6368;
+  cursor: pointer;
 }
 .image-modes button.active {
   color: var(--blue);
@@ -296,6 +297,7 @@ select:focus-visible {
 }
 .image-modes button:disabled {
   color: #92979b;
+  cursor: not-allowed;
 }
 .image-modes span {
   color: var(--muted);
