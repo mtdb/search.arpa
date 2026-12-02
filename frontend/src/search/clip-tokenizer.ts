@@ -77,11 +77,51 @@ function mergePair(
 }
 
 export function parseClipTokenizer(value: unknown): ClipTokenizerData {
+  if (isRecord(value) && isRecord(value.encoder) && isRecord(value.bpe_ranks)) {
+    return parseSist2Tokenizer(value.encoder, value.bpe_ranks);
+  }
   const model = getCompatibleBpeModel(value);
   return {
     encoder: parseVocabulary(model.vocab),
     bpe_ranks: parseMergeRanks(model.merges),
   };
+}
+
+function parseSist2Tokenizer(
+  vocabulary: Record<string, unknown>,
+  mergeRanks: Record<string, unknown>,
+): ClipTokenizerData {
+  validateVocabularyBounds(vocabulary);
+  if (
+    Object.keys(mergeRanks).length === 0 ||
+    Object.keys(mergeRanks).length > MAX_MERGE_COUNT
+  ) {
+    throw tokenizerIncompatible();
+  }
+  const ranks = Object.create(null) as Record<string, number>;
+  const seenRanks = new Set<number>();
+  for (const [mergedPair, rank] of Object.entries(mergeRanks)) {
+    const separator = mergedPair.indexOf("`");
+    if (
+      separator < 1 ||
+      mergedPair.indexOf("`", separator + 1) !== -1 ||
+      separator === mergedPair.length - 1 ||
+      typeof rank !== "number" ||
+      !Number.isSafeInteger(rank) ||
+      rank < 0 ||
+      seenRanks.has(rank)
+    ) {
+      throw tokenizerIncompatible();
+    }
+    ranks[
+      JSON.stringify([
+        mergedPair.slice(0, separator),
+        mergedPair.slice(separator + 1),
+      ])
+    ] = rank;
+    seenRanks.add(rank);
+  }
+  return { encoder: parseVocabulary(vocabulary), bpe_ranks: ranks };
 }
 
 function getCompatibleBpeModel(value: unknown): {
@@ -105,12 +145,16 @@ function validateTokenizerBounds(
   vocab: Record<string, unknown>,
   merges: unknown[],
 ): void {
-  if (vocab["<|startoftext|>"] !== START_TOKEN) throw tokenizerIncompatible();
-  if (vocab["<|endoftext|>"] !== END_TOKEN) throw tokenizerIncompatible();
-  if (Object.keys(vocab).length > MAX_VOCAB_SIZE) throw tokenizerIncompatible();
+  validateVocabularyBounds(vocab);
   if (merges.length === 0 || merges.length > MAX_MERGE_COUNT) {
     throw tokenizerIncompatible();
   }
+}
+
+function validateVocabularyBounds(vocab: Record<string, unknown>): void {
+  if (vocab["<|startoftext|>"] !== START_TOKEN) throw tokenizerIncompatible();
+  if (vocab["<|endoftext|>"] !== END_TOKEN) throw tokenizerIncompatible();
+  if (Object.keys(vocab).length > MAX_VOCAB_SIZE) throw tokenizerIncompatible();
 }
 
 function parseVocabulary(

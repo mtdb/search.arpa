@@ -67,6 +67,24 @@ test("parses a synthetic Hugging Face BPE tokenizer into ranked merges", () => {
   assert.deepEqual(Array.from(tokens.slice(0, 3)), [49_406, 2, 49_407]);
 });
 
+test("parses sist2's exported encoder and bpe_ranks tokenizer format", () => {
+  const parsed = parseClipTokenizer({
+    encoder: {
+      a: 0,
+      "b</w>": 1,
+      "ab</w>": 2,
+      "<|startoftext|>": 49_406,
+      "<|endoftext|>": 49_407,
+    },
+    bpe_ranks: { "a`b</w>": 0 },
+  });
+
+  assert.deepEqual(
+    Array.from(encodeClipText("ab", parsed).slice(0, 3)),
+    [49_406, 2, 49_407],
+  );
+});
+
 test("reselects pairs by rank after each round of non-overlapping merges", () => {
   const mergingTokenizer = {
     encoder: { aaaa: 7, "ab</w>": 8 },

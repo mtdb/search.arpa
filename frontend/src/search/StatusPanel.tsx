@@ -31,7 +31,9 @@ export function StatusPanel({
         error={error}
       />
       <span>
-        Visual search is disabled pending model compatibility checks. Trash is{" "}
+        {capabilities?.features.visual_search
+          ? "Visual search is ready with the configured local CLIP assets. Trash is "
+          : "Visual search needs a registered 512-value CLIP model and local encoder/tokenizer files. Trash is "}
         {capabilities?.features.trash
           ? "enabled for mapped files."
           : "disabled."}
@@ -81,8 +83,10 @@ function StatusSummary({
       {capabilities && capabilities.models.length > 0 && (
         <span>
           Registered models:{" "}
-          {capabilities.models.map((model) => model.name).join(", ")}. Model
-          inference is not verified.
+          {capabilities.models.map((model) => model.name).join(", ")}.{" "}
+          {capabilities.features.visual_search
+            ? "Local CLIP assets are configured."
+            : "Local inference assets are not configured."}
         </span>
       )}
       {capabilities?.features.reason && (
