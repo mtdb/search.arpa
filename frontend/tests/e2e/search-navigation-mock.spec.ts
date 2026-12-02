@@ -67,6 +67,21 @@ test("browser back and forward restore the query and results", async ({
   ).toBeVisible();
 });
 
+test("switching search tabs preserves selected filters", async ({ page }) => {
+  await installDelayedSearch(page);
+  await signIn(page);
+  await page.getByLabel("Search local files").fill("first");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByLabel("Index").selectOption({ label: "synthetic" });
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/index_id=1/);
+
+  await page.getByRole("button", { name: "Images", exact: true }).click();
+  await expect(page).toHaveURL(/view=images.*index_id=1/);
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await expect(page.getByLabel("Index")).toHaveValue("1");
+});
+
 test("discloses registered model metadata while keeping Visual unavailable", async ({
   page,
 }) => {

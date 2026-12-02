@@ -233,15 +233,10 @@ function launchSearch(
 ): void {
   const {
     query,
-    view,
     setView,
     setItems,
     setWarnings,
     clearSelection,
-    setSelectedIndex,
-    setSelectedMime,
-    setSelectedMimeMode,
-    setSelectedTags,
     setSelectedSort,
     selectedIndex,
     selectedMime,
@@ -258,11 +253,10 @@ function launchSearch(
   } = options;
   const term = query.trim();
   if (!term) return;
-  const changed = nextView !== view;
-  const index = nextView === view ? selectedIndex : "";
-  const mime = nextView === view ? selectedMime : [];
-  const mimeMode = nextView === view ? selectedMimeMode : "include";
-  const tags = nextView === view ? selectedTags : [];
+  const index = selectedIndex;
+  const mime = selectedMime;
+  const mimeMode = selectedMimeMode;
+  const tags = selectedTags;
   const sort = sortOverride ?? selectedSort;
   window.history.pushState(
     {},
@@ -285,12 +279,6 @@ function launchSearch(
   setItems([]);
   setWarnings([]);
   clearSelection();
-  if (changed) {
-    setSelectedMime([]);
-    setSelectedMimeMode("include");
-    setSelectedTags([]);
-    setSelectedIndex("");
-  }
   if (sortOverride) setSelectedSort(sortOverride);
   setView(nextView);
   started.current = true;
@@ -302,10 +290,10 @@ function launchSearch(
     {
       ...filtersFor(
         nextView,
-        changed ? [] : selectedMime,
-        changed ? "include" : selectedMimeMode,
-        changed ? [] : selectedTags,
-        changed ? "" : selectedIndex,
+        selectedMime,
+        selectedMimeMode,
+        selectedTags,
+        selectedIndex,
       ),
       paths: selectedPath ? [selectedPath] : [],
       size_min: parseNonNegativeInteger(selectedSizeMin),
