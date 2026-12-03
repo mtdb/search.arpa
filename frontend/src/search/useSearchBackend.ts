@@ -1,10 +1,14 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { loadClipTextEncoder } from "./clip-inference";
 import { parseClipTokenizer } from "./clip-tokenizer";
 import type { SearchPageWindow } from "./search-page";
 import { fetchSearchPageWindow } from "./search-page";
+import {
+  applySearchPageData,
+  applySearchPreparationFailure,
+} from "./search-page-state";
 import { prepareSearch } from "./search-preparation";
 import { isVisualSearchMode } from "./search-url";
 import type {
@@ -12,7 +16,6 @@ import type {
   Facets,
   IndexStatus,
   SearchItem,
-  SearchResponse,
   Session,
 } from "./types";
 import type { SearchView } from "./useSearchController";
@@ -123,77 +126,27 @@ export function useSearchRequests({
     setLoading(false);
   }, [resetSelectionAnchor, setItems]);
 
-  const performSearch = useCallback(
-    async (
-      term: string,
-      view: SearchView,
-      cursorValue: string | null = null,
-      append = false,
-      filterOverride?: SearchFilters,
-      sort: SearchSort = "relevance",
-      targetPage = 1,
-      requestedPageSize = pageSize,
-    ) => {
-      const prepared = prepareSearch({
-        session,
-        capabilities,
-        term,
-        view,
-        filterOverride,
-        filtersFor,
-      });
-      if (prepared.status === "skip") return;
-      if (prepared.status !== "ready") {
-        cancelPendingRequest();
-        if (prepared.status === "unavailable") {
-          setError(prepared.reason);
-          if (!append) setItems([]);
-        } else if (prepared.status === "excluded") {
-          clearExcludedResults();
-        }
-        return;
-      }
-      const requestVersion = ++requestVersionRef.current;
-      controllerRef.current?.abort();
-      const controller = new AbortController();
-      controllerRef.current = controller;
-      setLoading(true);
-      setError(null);
-      try {
-        const { result, page: reachedPage } = await executeSearchPage({
-          csrf: prepared.csrf,
-          capabilities: prepared.capabilities,
-          term,
-          view,
-          filters: prepared.filters,
-          sort,
-          targetPage,
-          pageSize: requestedPageSize,
-          startCursor: cursorValue,
-          append,
-          cursorsRef,
-          encoderRef: clipEncoderRef,
-          signal: controller.signal,
-        });
-        if (requestVersion !== requestVersionRef.current) return;
-        applySearchPageData(result, reachedPage, append, {
-          setPage,
-          setItems,
-          setWarnings,
-          setTotal,
-          setCursor,
-          resetSelectionAnchor,
-        });
-      } catch (reason) {
-        if (isAbort(reason) || requestVersion !== requestVersionRef.current) {
-          return;
-        }
-        setError(toErrorMessage(reason, "Search failed."));
-        if (!append) setItems([]);
-      } finally {
-        if (requestVersion === requestVersionRef.current) setLoading(false);
-      }
-    },
+  const performSearchDeps = useMemo<PerformSearchDependencies>(
+    () => ({
+      session,
+      capabilities,
+      filtersFor,
+      pageSize,
+      cancelPendingRequest,
+      clearExcludedResults,
+      requestVersionRef,
+      controllerRef,
+      cursorsRef,
+      encoderRef: clipEncoderRef,
+      setLoading,
+      setError,
+      setItems,
+      setPage,
+      setWarnings,
+      setTotal,
+      setCursor,
+      resetSelectionAnchor,
+    }),
     [
       cancelPendingRequest,
       capabilities,
@@ -204,6 +157,10 @@ export function useSearchRequests({
       session,
       setItems,
     ],
+  );
+  const performSearch = useMemo(
+    () => createPerformSearch(performSearchDeps),
+    [performSearchDeps],
   );
 
   return {
@@ -219,6 +176,125 @@ export function useSearchRequests({
     setError,
     performSearch,
   };
+}
+
+interface PerformSearchDependencies {
+  session: Session | null;
+  capabilities: Capabilities | null;
+  filtersFor: (view: SearchView) => SearchFilters;
+  pageSize: number;
+  cancelPendingRequest: () => void;
+  clearExcludedResults: () => void;
+  requestVersionRef: MutableRefObject<number>;
+  controllerRef: MutableRefObject<AbortController | null>;
+  cursorsRef: MutableRefObject<(string | null)[]>;
+  encoderRef: MutableRefObject<SearchTextEncoder | null>;
+  setLoading: (loading: boolean) => void;
+  setError: (error: string | null) => void;
+  setItems: Dispatch<SetStateAction<SearchItem[]>>;
+  setPage: (page: number) => void;
+  setWarnings: (warnings: string[]) => void;
+  setTotal: Dispatch<SetStateAction<number | null>>;
+  setCursor: (cursor: string | null) => void;
+  resetSelectionAnchor: () => void;
+}
+
+/**
+ * Builds the search entry point: it decides whether a request can run, then
+ * executes the page and applies its data to the result state.
+ */
+function createPerformSearch(deps: PerformSearchDependencies) {
+  return async (
+    term: string,
+    view: SearchView,
+    cursorValue: string | null = null,
+    append = false,
+    filterOverride?: SearchFilters,
+    sort: SearchSort = "relevance",
+    targetPage = 1,
+    requestedPageSize = deps.pageSize,
+  ) => {
+    const prepared = prepareSearch({
+      session: deps.session,
+      capabilities: deps.capabilities,
+      term,
+      view,
+      filterOverride,
+      filtersFor: deps.filtersFor,
+    });
+    if (prepared.status === "skip") return;
+    if (prepared.status !== "ready") {
+      deps.cancelPendingRequest();
+      applySearchPreparationFailure(prepared, append, deps);
+      return;
+    }
+    await runSearchRequest(
+      {
+        csrf: prepared.csrf,
+        capabilities: prepared.capabilities,
+        term,
+        view,
+        filters: prepared.filters,
+        sort,
+        targetPage,
+        pageSize: requestedPageSize,
+        startCursor: cursorValue,
+        append,
+        cursorsRef: deps.cursorsRef,
+        encoderRef: deps.encoderRef,
+      },
+      deps,
+      ({ result, page: reachedPage }) => {
+        applySearchPageData(result, reachedPage, append, deps);
+      },
+    );
+  };
+}
+
+interface SearchRequestContext {
+  requestVersionRef: MutableRefObject<number>;
+  controllerRef: MutableRefObject<AbortController | null>;
+  setLoading: (loading: boolean) => void;
+  setError: (error: string | null) => void;
+  setItems: Dispatch<SetStateAction<SearchItem[]>>;
+}
+
+/**
+ * Executes one prepared search page and applies it. Responses that lost the
+ * race to a newer request are dropped, including their loading state.
+ */
+async function runSearchRequest(
+  input: Omit<SearchExecutionInput, "signal">,
+  context: SearchRequestContext,
+  applyPage: (page: SearchPageWindow) => void,
+): Promise<void> {
+  const requestVersion = ++context.requestVersionRef.current;
+  context.controllerRef.current?.abort();
+  const controller = new AbortController();
+  context.controllerRef.current = controller;
+  context.setLoading(true);
+  context.setError(null);
+  try {
+    const page = await executeSearchPage({
+      ...input,
+      signal: controller.signal,
+    });
+    if (requestVersion !== context.requestVersionRef.current) return;
+    applyPage(page);
+  } catch (reason) {
+    if (
+      isAbort(reason) ||
+      requestVersion !== context.requestVersionRef.current
+    ) {
+      return;
+    }
+    context.setError(toErrorMessage(reason, "Search failed."));
+    if (!input.append) context.setItems([]);
+  } finally {
+    if (requestVersion === context.requestVersionRef.current) {
+      context.setLoading(false);
+    }
+  }
 }
 
 type SearchTextEncoder = (text: string) => Promise<number[]>;
@@ -314,45 +390,6 @@ export async function executeSearchPage({
     targetPage,
     startCursor,
   });
-}
-
-interface SearchPageSetters {
-  setPage: (page: number) => void;
-  setItems: Dispatch<SetStateAction<SearchItem[]>>;
-  setWarnings: (warnings: string[]) => void;
-  setTotal: Dispatch<SetStateAction<number | null>>;
-  setCursor: (cursor: string | null) => void;
-  resetSelectionAnchor: () => void;
-}
-
-export function applySearchPageData(
-  result: SearchResponse,
-  reachedPage: number,
-  append: boolean,
-  setters: SearchPageSetters,
-): void {
-  setters.setPage(reachedPage);
-  applySearchResponse(
-    result,
-    append,
-    setters.setItems,
-    setters.resetSelectionAnchor,
-  );
-  setters.setWarnings(result.warnings);
-  setters.setTotal((previous) => (append ? previous : result.total));
-  setters.setCursor(result.next_cursor);
-}
-
-function applySearchResponse(
-  result: SearchResponse,
-  append: boolean,
-  setItems: Dispatch<SetStateAction<SearchItem[]>>,
-  resetSelectionAnchor: () => void,
-) {
-  setItems((previous) =>
-    append ? [...previous, ...result.items] : result.items,
-  );
-  if (!append) resetSelectionAnchor();
 }
 
 function isAbort(reason: unknown): boolean {
