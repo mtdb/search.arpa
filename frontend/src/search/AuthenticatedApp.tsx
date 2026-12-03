@@ -40,7 +40,11 @@ export function AuthenticatedApp({
   setShowSettings,
   logout,
 }: AuthenticatedAppProps) {
-  const [mode, setMode] = useState<"pages" | "infinite">(() => localStorage.getItem("search-navigation") === "infinite" ? "infinite" : "pages");
+  const [mode, setMode] = useState<"pages" | "infinite">(() =>
+    localStorage.getItem("search-navigation") === "infinite"
+      ? "infinite"
+      : "pages",
+  );
   const inputRef = useRef<HTMLInputElement>(null);
   const overlayReturnFocusRef = useRef<HTMLElement | null>(null);
   const setInputRef = useCallback((node: HTMLInputElement | null) => {
@@ -203,9 +207,35 @@ export function AuthenticatedApp({
             page={search.page}
             pageSize={search.pageSize}
             mode={mode}
-            onMode={(value) => { setMode(value); localStorage.setItem("search-navigation", value); search.launchSearch(view); }}
-            onPageSize={(size) => { search.setPageSize(size); void search.performSearch(query, view, null, false, undefined, search.selectedSort, 1, size); }}
-            onPage={(number) => { void search.performSearch(query, view, null, false, undefined, search.selectedSort, number); }}
+            onMode={(value) => {
+              setMode(value);
+              localStorage.setItem("search-navigation", value);
+              search.launchSearch(view);
+            }}
+            onPageSize={(size) => {
+              search.setPageSize(size);
+              void search.performSearch(
+                query,
+                view,
+                null,
+                false,
+                undefined,
+                search.selectedSort,
+                1,
+                size,
+              );
+            }}
+            onPage={(number) => {
+              void search.performSearch(
+                query,
+                view,
+                null,
+                false,
+                undefined,
+                search.selectedSort,
+                number,
+              );
+            }}
             onPreview={openPreview}
             onToggle={selection.toggleSelection}
             onSelectPage={selection.selectCurrentPage}

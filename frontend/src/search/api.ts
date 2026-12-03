@@ -130,7 +130,14 @@ export const api = {
   ) =>
     request<SearchResponse>("/api/search", csrf, {
       method: "POST",
-      body: JSON.stringify({ query, filters, cursor, sort, page_size: pageSize, visual }),
+      body: JSON.stringify({
+        query,
+        filters,
+        cursor,
+        sort,
+        page_size: pageSize,
+        visual,
+      }),
       signal,
     }),
   clipAssets: async (csrf: string) => {

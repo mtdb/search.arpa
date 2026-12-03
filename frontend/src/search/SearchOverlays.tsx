@@ -78,7 +78,12 @@ function PreviewDialog({
   onClose: () => void;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
-  useEffect(() => setImageFailed(false), [preview.item.ref, preview.data]);
+  const [renderedPreview, setRenderedPreview] = useState(preview);
+  if (renderedPreview !== preview) {
+    // A new preview must not inherit the previous image failure.
+    setRenderedPreview(preview);
+    setImageFailed(false);
+  }
   const { dialogRef, onKeyDown } = useDialogFocus(
     onClose,
     returnFocusTarget,

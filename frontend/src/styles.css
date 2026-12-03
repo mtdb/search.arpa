@@ -540,7 +540,10 @@ select:focus-visible {
   color: #3c4043;
   font-size: 14px;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
 }
 .pagination button:hover:not(:disabled) {
   border-color: #d7e3f4;
