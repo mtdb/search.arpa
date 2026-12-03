@@ -1,5 +1,5 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Operation, Preview, SearchItem, TrashReview } from "./types";
 
 interface SearchOverlaysProps {
@@ -77,6 +77,8 @@ function PreviewDialog({
   fallbackFocusTarget: HTMLElement | null;
   onClose: () => void;
 }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => setImageFailed(false), [preview.item.ref, preview.data]);
   const { dialogRef, onKeyDown } = useDialogFocus(
     onClose,
     returnFocusTarget,
@@ -108,11 +110,18 @@ function PreviewDialog({
           </button>
         </header>
         {preview.data.kind === "image" ? (
-          <img
-            className="preview-image"
-            src={preview.data.thumbnail_url}
-            alt={preview.item.name}
-          />
+          imageFailed ? (
+            <p className="text-preview" role="status">
+              Preview image unavailable. You can still download the file.
+            </p>
+          ) : (
+            <img
+              className="preview-image"
+              src={preview.data.thumbnail_url}
+              alt={`Preview of ${preview.item.name}`}
+              onError={() => setImageFailed(true)}
+            />
+          )
         ) : (
           <pre className="text-preview">{preview.data.content}</pre>
         )}

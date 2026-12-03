@@ -10,7 +10,10 @@ unmet.
   Elasticsearch is not implemented. The app disables search for other
   versions/backends.
 - Text search, SQLite MIME/tag facets, one-page cursors, document metadata,
-  bounded text preview, downloads, and image thumbnails are implemented.
+  bounded text preview, downloads, and image thumbnails are implemented. PDFs
+  can show the first-page thumbnail when sist2 has generated one; availability
+  and image quality depend on the index configuration. PDFs without a
+  thumbnail remain downloadable.
 - The filter panel exposes index, MIME, tag, relative path, byte-size range,
   and modified-date range controls. Path/size/date backend semantics were
   verified against the pinned SQLite fixture. Date-only inputs map to inclusive

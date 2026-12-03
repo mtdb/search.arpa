@@ -60,6 +60,7 @@ def synthetic_transport(
     *,
     version: str = "4.1.2",
     mime_type: str = "text/plain",
+    thumbnail: int = 0,
     redirect_thumbnail: bool = False,
     missing_document: bool = False,
     models: list[dict[str, Any]] | None = None,
@@ -110,7 +111,7 @@ def synthetic_transport(
                                     "path": "notes",
                                     "mime": mime_type,
                                     "size": 31,
-                                    "thumbnail": 0,
+                                    "thumbnail": thumbnail,
                                     "tag": ["synthetic"],
                                 },
                                 "highlight": {
@@ -708,6 +709,43 @@ def test_active_content_mime_is_not_available_for_preview(mime_type: str) -> Non
         preview = await client.get(f"/api/files/{item['ref']}/preview")
         assert preview.status_code == 415
         assert not any(request["path"] == f"/f/{DOCUMENT_SID}" for request in requests)
+
+    run_api(app, scenario)
+
+
+@pytest.mark.parametrize("thumbnail, preview_available", [(1, True), (0, False)])
+def test_pdf_preview_uses_existing_thumbnail(
+    thumbnail: int, preview_available: bool
+) -> None:
+    transport, requests = synthetic_transport(
+        mime_type="application/pdf", thumbnail=thumbnail
+    )
+    app = create_app(
+        app_config(),
+        bootstrap_secret=BOOTSTRAP_SECRET,
+        upstream_transport=transport,
+    )
+
+    async def scenario(client: httpx.AsyncClient) -> None:
+        csrf = await login(client)
+        search = await client.post(
+            "/api/search",
+            json={"query": "local", "filters": {"index_ids": [INDEX_ID]}},
+            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
+        )
+        item = search.json()["items"][0]
+        assert item["actions"]["preview"] is preview_available
+        assert item["actions"]["download"] is True
+        if preview_available:
+            preview = await client.get(f"/api/files/{item['ref']}/preview")
+            assert preview.json() == {
+                "kind": "image",
+                "thumbnail_url": f"/api/files/{item['ref']}/thumbnail",
+            }
+        else:
+            assert not any(
+                request["path"] == f"/t/{DOCUMENT_SID}" for request in requests
+            )
 
     run_api(app, scenario)
 

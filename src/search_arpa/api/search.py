@@ -237,7 +237,7 @@ class SearchRoutes:
                 status_code=415, detail="archive member previews are unavailable"
             )
         await self.context.validate_document(sid, name, extension, path)
-        if mime in SAFE_PREVIEW_IMAGE_MIMES:
+        if mime in SAFE_PREVIEW_IMAGE_MIMES or mime == "application/pdf":
             return {"kind": "image", "thumbnail_url": f"/api/files/{ref}/thumbnail"}
         if mime != "text/plain":
             raise HTTPException(
@@ -581,8 +581,8 @@ def _serialize_item(
 def _preview_available(item: SearchResult) -> bool:
     return (
         item.mime_type in SAFE_PREVIEW_IMAGE_MIMES | {"text/plain"}
-        and not item.archive_member
-    )
+        or (item.mime_type == "application/pdf" and item.thumbnail_available)
+    ) and not item.archive_member
 
 
 def _candidate_is_missing(
