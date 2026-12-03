@@ -85,6 +85,7 @@ export function SearchResults(props: SearchResultsProps) {
           <ResultList
             items={props.items}
             selectedItems={props.selectedItems}
+            trashEnabled={props.trashEnabled}
             view={props.view}
             onPreview={props.onPreview}
             onToggle={props.onToggle}
@@ -205,12 +206,18 @@ function Messages({
 function ResultList({
   items,
   selectedItems,
+  trashEnabled,
   view,
   onPreview,
   onToggle,
 }: Pick<
   SearchResultsProps,
-  "items" | "selectedItems" | "view" | "onPreview" | "onToggle"
+  | "items"
+  | "selectedItems"
+  | "trashEnabled"
+  | "view"
+  | "onPreview"
+  | "onToggle"
 >) {
   const selectedRefs = new Set(selectedItems.map((item) => item.ref));
   const Result = view === "images" ? ImageResult : TextResult;
@@ -220,6 +227,7 @@ function ResultList({
         <Result
           key={item.ref}
           item={item}
+          trashEnabled={trashEnabled}
           onPreview={onPreview}
           selected={selectedRefs.has(item.ref)}
           onToggle={onToggle}
@@ -295,11 +303,18 @@ function displayText(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-function TextResult({ item, onPreview, selected, onToggle }: ResultProps) {
+function TextResult({
+  item,
+  trashEnabled,
+  onPreview,
+  selected,
+  onToggle,
+}: ResultProps) {
   return (
     <article className="result-row">
       <SelectionCheckbox
         item={item}
+        trashEnabled={trashEnabled}
         selected={selected}
         onToggle={onToggle}
         className="selection-check"
@@ -350,11 +365,18 @@ function TextResult({ item, onPreview, selected, onToggle }: ResultProps) {
   );
 }
 
-function ImageResult({ item, onPreview, selected, onToggle }: ResultProps) {
+function ImageResult({
+  item,
+  trashEnabled,
+  onPreview,
+  selected,
+  onToggle,
+}: ResultProps) {
   return (
     <article className="image-tile">
       <SelectionCheckbox
         item={item}
+        trashEnabled={trashEnabled}
         selected={selected}
         onToggle={onToggle}
         className="image-selection-check"
@@ -392,6 +414,7 @@ function ImageResult({ item, onPreview, selected, onToggle }: ResultProps) {
 
 interface ResultProps {
   item: SearchItem;
+  trashEnabled: boolean;
   onPreview: (item: SearchItem) => void;
   selected: boolean;
   onToggle: (item: SearchItem, checked: boolean, shiftKey?: boolean) => void;
@@ -399,16 +422,18 @@ interface ResultProps {
 
 function SelectionCheckbox({
   item,
+  trashEnabled,
   selected,
   onToggle,
   className,
 }: Omit<ResultProps, "onPreview"> & { className: string }) {
-  if (!item.actions.trash) return null;
+  if (!trashEnabled) return null;
   return (
     <label className={className}>
       <input
         aria-label={`Select ${item.name}`}
         checked={selected}
+        disabled={!item.actions.trash}
         onChange={(event) =>
           onToggle(
             item,

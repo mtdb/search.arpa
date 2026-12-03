@@ -13,6 +13,27 @@ test("mocked selection clears and cancelling review never commits Trash", async 
   expect(mock.commits()).toBe(0);
 });
 
+test("shows a disabled selection checkbox for files that cannot be trashed", async ({
+  page,
+}) => {
+  await installSelectionMocks(page, refs[1]);
+  await signInAndSearch(page);
+
+  const checkboxes = selectableFiles(page);
+  await expect(checkboxes).toHaveCount(3);
+  await expect(checkboxes.nth(0)).toBeEnabled();
+  await expect(checkboxes.nth(1)).toBeDisabled();
+  await expect(checkboxes.nth(2)).toBeEnabled();
+
+  await page
+    .getByRole("button", { name: "Select eligible files on this page" })
+    .click();
+  await expect(checkboxes.nth(0)).toBeChecked();
+  await expect(checkboxes.nth(1)).not.toBeChecked();
+  await expect(checkboxes.nth(2)).toBeChecked();
+  await expect(page.getByLabel("Selected files")).toContainText("2 selected");
+});
+
 test("filter changes and browser history clear transient selection", async ({
   page,
 }) => {
@@ -148,12 +169,13 @@ test("keyboard users can preview, select, and cancel a Trash review", async ({
   expect(mock.commits()).toBe(0);
 });
 
-async function installSelectionMocks(page: Page) {
+async function installSelectionMocks(page: Page, ineligibleRef?: string) {
   const state = {
     authenticated: false,
     commits: 0,
     sorts: [] as string[],
     filters: [] as Record<string, unknown>[],
+    ineligibleRef,
   };
   await page.route("**/api/**", (route) => routeSelectionMock(route, state));
   return {
@@ -170,6 +192,7 @@ async function routeSelectionMock(
     commits: number;
     sorts: string[];
     filters: Record<string, unknown>[];
+    ineligibleRef: string | undefined;
   },
 ) {
   const request = route.request();
@@ -207,7 +230,7 @@ async function routeSelectionMock(
     };
     state.sorts.push(String(body.sort ?? "relevance"));
     state.filters.push(body.filters ?? {});
-    return route.fulfill({ json: searchResponse() });
+    return route.fulfill({ json: searchResponse(state.ineligibleRef) });
   }
   if (path.endsWith("/preview")) {
     return route.fulfill({
@@ -262,7 +285,7 @@ function capabilityResponse() {
   };
 }
 
-function searchResponse() {
+function searchResponse(ineligibleRef?: string) {
   return {
     items: refs.map((ref, index) => ({
       ref,
@@ -277,7 +300,11 @@ function searchResponse() {
       thumbnail_available: false,
       archive_member: false,
       thumbnail_url: null,
-      actions: { preview: true, download: true, trash: true },
+      actions: {
+        preview: true,
+        download: true,
+        trash: ref !== ineligibleRef,
+      },
     })),
     next_cursor: null,
     total: 3,
