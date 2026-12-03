@@ -1,5 +1,14 @@
-import { useRef, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  buildResultMessages,
+  formatImageMetadata,
+  formatSelectionSummary,
+  formatTextMetadata,
+  resultCountLabel,
+  visiblePageNumbers,
+} from "./search-result-view";
 import type { SearchItem } from "./types";
+import { useHoverPreview } from "./useHoverPreview";
 import type { SearchView } from "./useSearchController";
 import type { SearchSort } from "./useSearchNavigation";
 
@@ -35,9 +44,10 @@ interface SearchResultsProps {
 }
 
 export function SearchResults(props: SearchResultsProps) {
+  const hasItems = props.items.length > 0;
   return (
     <>
-      <Messages
+      <ResultMessages
         error={props.error}
         warnings={props.warnings}
         view={props.view}
@@ -47,67 +57,24 @@ export function SearchResults(props: SearchResultsProps) {
         items={props.items}
         query={props.query}
       />
-      {props.items.length > 0 && (
+      {hasItems && (
         <section className="results" aria-live="polite">
-          <div className="results-toolbar">
-            <p className="result-count">
-              {props.total === null
-                ? "Results"
-                : `${props.total.toLocaleString()} result${props.total === 1 ? "" : "s"}`}
-              {props.total === null && <span> · total unknown</span>}
-              {props.tagged && <span> · tagged results</span>}
-            </p>
-            <SortControl value={props.sort} onChange={props.onSort} />
-            <div className="results-preferences">
-              <label>
-                Navigation{" "}
-                <select
-                  aria-label="Navigation"
-                  value={props.mode}
-                  onChange={(e) =>
-                    props.onMode(e.currentTarget.value as "pages" | "infinite")
-                  }
-                >
-                  <option value="pages">Pages</option>
-                  <option value="infinite">Infinite scroll</option>
-                </select>
-              </label>
-              <label>
-                Results per page{" "}
-                <select
-                  aria-label="Results per page"
-                  value={props.pageSize}
-                  onChange={(e) =>
-                    props.onPageSize(Number(e.currentTarget.value))
-                  }
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={30}>30</option>
-                  <option value={50}>50</option>
-                </select>
-              </label>
-            </div>
-          </div>
+          <ResultsToolbar
+            total={props.total}
+            tagged={props.tagged}
+            sort={props.sort}
+            mode={props.mode}
+            pageSize={props.pageSize}
+            onSort={props.onSort}
+            onMode={props.onMode}
+            onPageSize={props.onPageSize}
+          />
           {props.trashEnabled && (
-            <div className="page-selection">
-              <button
-                className="quiet-button"
-                onClick={props.onSelectPage}
-                type="button"
-              >
-                Select eligible files on this page
-              </button>
-              {props.selectedItems.length > 0 && (
-                <button
-                  className="quiet-button"
-                  onClick={props.onClearSelection}
-                  type="button"
-                >
-                  Deselect all
-                </button>
-              )}
-            </div>
+            <PageSelection
+              selectedCount={props.selectedItems.length}
+              onSelectPage={props.onSelectPage}
+              onClear={props.onClearSelection}
+            />
           )}
           <ResultList
             items={props.items}
@@ -124,49 +91,14 @@ export function SearchResults(props: SearchResultsProps) {
             onPrepare={props.onPrepareTrash}
           />
           {props.mode === "pages" && (
-            <nav aria-label="Result pages" className="pagination">
-              {props.page > 1 && (
-                <button
-                  type="button"
-                  onClick={() => props.onPage(props.page - 1)}
-                >
-                  Previous
-                </button>
-              )}
-              {Array.from(
-                {
-                  length: Math.min(
-                    7,
-                    Math.max(
-                      props.page,
-                      props.total
-                        ? Math.ceil(props.total / props.pageSize)
-                        : props.page + (props.cursor ? 1 : 0),
-                    ),
-                  ),
-                },
-                (_, i) => Math.max(1, props.page - 3) + i,
-              ).map((number) => (
-                <button
-                  key={number}
-                  type="button"
-                  aria-current={number === props.page ? "page" : undefined}
-                  disabled={props.loading}
-                  onClick={() => props.onPage(number)}
-                >
-                  {number}
-                </button>
-              ))}
-              {props.cursor && (
-                <button
-                  type="button"
-                  disabled={props.loading}
-                  onClick={() => props.onPage(props.page + 1)}
-                >
-                  Next
-                </button>
-              )}
-            </nav>
+            <Pagination
+              page={props.page}
+              total={props.total}
+              pageSize={props.pageSize}
+              cursor={props.cursor}
+              loading={props.loading}
+              onPage={props.onPage}
+            />
           )}
           {props.mode === "infinite" && props.cursor && (
             <button
@@ -181,6 +113,163 @@ export function SearchResults(props: SearchResultsProps) {
         </section>
       )}
     </>
+  );
+}
+
+function ResultsToolbar({
+  total,
+  tagged,
+  sort,
+  mode,
+  pageSize,
+  onSort,
+  onMode,
+  onPageSize,
+}: {
+  total: number | null;
+  tagged: boolean;
+  sort: SearchSort;
+  mode: "pages" | "infinite";
+  pageSize: number;
+  onSort: (value: SearchSort) => void;
+  onMode: (mode: "pages" | "infinite") => void;
+  onPageSize: (size: number) => void;
+}) {
+  const count = resultCountLabel(total, tagged);
+  return (
+    <div className="results-toolbar">
+      <p className="result-count">
+        {count.text}
+        {count.suffixes.map((suffix) => (
+          <span key={suffix}> · {suffix}</span>
+        ))}
+      </p>
+      <SortControl value={sort} onChange={onSort} />
+      <ResultsPreferences
+        mode={mode}
+        pageSize={pageSize}
+        onMode={onMode}
+        onPageSize={onPageSize}
+      />
+    </div>
+  );
+}
+
+function ResultsPreferences({
+  mode,
+  pageSize,
+  onMode,
+  onPageSize,
+}: {
+  mode: "pages" | "infinite";
+  pageSize: number;
+  onMode: (mode: "pages" | "infinite") => void;
+  onPageSize: (size: number) => void;
+}) {
+  return (
+    <div className="results-preferences">
+      <label>
+        Navigation{" "}
+        <select
+          aria-label="Navigation"
+          value={mode}
+          onChange={(event) =>
+            onMode(event.currentTarget.value as "pages" | "infinite")
+          }
+        >
+          <option value="pages">Pages</option>
+          <option value="infinite">Infinite scroll</option>
+        </select>
+      </label>
+      <label>
+        Results per page{" "}
+        <select
+          aria-label="Results per page"
+          value={pageSize}
+          onChange={(event) => onPageSize(Number(event.currentTarget.value))}
+        >
+          <option value={10}>10</option>
+          <option value={25}>25</option>
+          <option value={30}>30</option>
+          <option value={50}>50</option>
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function PageSelection({
+  selectedCount,
+  onSelectPage,
+  onClear,
+}: {
+  selectedCount: number;
+  onSelectPage: () => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="page-selection">
+      <button className="quiet-button" onClick={onSelectPage} type="button">
+        Select eligible files on this page
+      </button>
+      {selectedCount > 0 && (
+        <button className="quiet-button" onClick={onClear} type="button">
+          Deselect all
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Pagination({
+  page,
+  total,
+  pageSize,
+  cursor,
+  loading,
+  onPage,
+}: {
+  page: number;
+  total: number | null;
+  pageSize: number;
+  cursor: string | null;
+  loading: boolean;
+  onPage: (page: number) => void;
+}) {
+  const pages = visiblePageNumbers({
+    page,
+    total,
+    pageSize,
+    hasNextPage: Boolean(cursor),
+  });
+  return (
+    <nav aria-label="Result pages" className="pagination">
+      {page > 1 && (
+        <button type="button" onClick={() => onPage(page - 1)}>
+          Previous
+        </button>
+      )}
+      {pages.map((number) => (
+        <button
+          key={number}
+          type="button"
+          aria-current={number === page ? "page" : undefined}
+          disabled={loading}
+          onClick={() => onPage(number)}
+        >
+          {number}
+        </button>
+      ))}
+      {cursor && (
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => onPage(page + 1)}
+        >
+          Next
+        </button>
+      )}
+    </nav>
   );
 }
 
@@ -220,7 +309,7 @@ function isSearchSort(value: string): value is SearchSort {
   );
 }
 
-function Messages({
+function ResultMessages({
   error,
   warnings,
   view,
@@ -240,41 +329,28 @@ function Messages({
   | "items"
   | "query"
 >) {
+  const messages = buildResultMessages({
+    error,
+    warnings,
+    view,
+    privacyTagCount,
+    selectedTags,
+    loading,
+    itemCount: items.length,
+    query,
+  });
   return (
     <>
-      {error && (
-        <p className="error result-message" role="alert">
-          {error}
-        </p>
-      )}
-      {warnings.map((warning) => (
-        <p className="quiet result-message" key={warning} role="status">
-          {warning}
+      {messages.map(({ id, text, tone, role, live }) => (
+        <p
+          className={`${tone} result-message`}
+          key={id}
+          role={role}
+          aria-live={live}
+        >
+          {text}
         </p>
       ))}
-      {view === "privacy" && privacyTagCount === 0 && (
-        <p className="quiet result-message">
-          No PII tags are available; detection coverage is unknown.
-        </p>
-      )}
-      {view === "privacy" &&
-        privacyTagCount > 0 &&
-        selectedTags.length === 0 && (
-          <p className="quiet result-message">
-            Showing all files with PII tags. Choose a PII tag in Filters to
-            narrow the results.
-          </p>
-        )}
-      {loading && (
-        <p className="quiet result-message" aria-live="polite">
-          Searching…
-        </p>
-      )}
-      {!loading && !error && items.length === 0 && query && (
-        <p className="quiet result-message">
-          No matching files. Try another term.
-        </p>
-      )}
     </>
   );
 }
@@ -320,16 +396,9 @@ function SelectionBar({
   onPrepare: () => void;
 }) {
   if (selectedItems.length === 0) return null;
-  const totalBytes = selectedItems.reduce(
-    (sum, item) => sum + (item.size_bytes ?? 0),
-    0,
-  );
   return (
     <aside className="selection-bar" aria-label="Selected files">
-      <span>
-        {selectedItems.length} selected ·{" "}
-        {formatSize(totalBytes) ?? "size unknown"}
-      </span>
+      <span>{formatSelectionSummary(selectedItems)}</span>
       <button className="quiet-button" onClick={onClear} type="button">
         Clear
       </button>
@@ -360,20 +429,6 @@ function Snippet({ item }: { item: SearchItem }) {
   );
 }
 
-function Metadata({ item }: { item: SearchItem }) {
-  const parts = [
-    displayText(item.display_path),
-    displayText(item.mime_type),
-    formatSize(item.size_bytes),
-    formatModifiedDate(item.modified_at),
-  ].filter(Boolean);
-  return <p className="metadata">{parts.join(" · ")}</p>;
-}
-
-function displayText(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-
 function TextResult({
   item,
   trashEnabled,
@@ -398,7 +453,7 @@ function TextResult({
         >
           {item.name}
         </PreviewTrigger>
-        <Metadata item={item} />
+        <p className="metadata">{formatTextMetadata(item)}</p>
         <Snippet item={item} />
         {item.tags.length > 0 && (
           <div className="tags">
@@ -445,24 +500,14 @@ function PreviewTrigger({
   item: SearchItem;
   onPreview: (item: SearchItem) => void;
   className: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
-  const [visible, setVisible] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const show = () => {
-    if (!item.thumbnail_url) return;
-    timer.current = setTimeout(() => setVisible(true), 350);
-  };
-  const hide = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    setVisible(false);
-  };
-
+  const { visible, show, hide } = useHoverPreview(Boolean(item.thumbnail_url));
+  const tooltipId = `preview-tip-${item.ref}`;
   return (
-    <span className="preview-trigger" onMouseEnter={show} onMouseLeave={hide}>
+    <span className="preview-trigger">
       <button
-        aria-describedby={visible ? `preview-tip-${item.ref}` : undefined}
+        aria-describedby={visible ? tooltipId : undefined}
         className={className}
         onBlur={hide}
         onClick={() => onPreview(item)}
@@ -470,17 +515,15 @@ function PreviewTrigger({
         onKeyDown={(event) => {
           if (event.key === "Escape") hide();
         }}
+        onMouseEnter={show}
+        onMouseLeave={hide}
         onTouchStart={hide}
         type="button"
       >
         {children}
       </button>
       {visible && item.thumbnail_url && (
-        <span
-          className="preview-tooltip"
-          id={`preview-tip-${item.ref}`}
-          role="tooltip"
-        >
+        <span className="preview-tooltip" id={tooltipId} role="tooltip">
           <img src={item.thumbnail_url} alt="" />
         </span>
       )}
@@ -519,14 +562,7 @@ function ImageResult({
       <PreviewTrigger className="image-title" item={item} onPreview={onPreview}>
         {item.name}
       </PreviewTrigger>
-      <p className="metadata">
-        {[
-          formatSize(item.size_bytes) ?? item.mime_type,
-          formatModifiedDate(item.modified_at),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
+      <p className="metadata">{formatImageMetadata(item)}</p>
     </article>
   );
 }
@@ -565,23 +601,4 @@ function SelectionCheckbox({
       />
     </label>
   );
-}
-
-function formatSize(value: number | null): string | null {
-  if (value === null || !Number.isFinite(value)) return null;
-  if (value < 1024) return `${value} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let size = value / 1024;
-  let unit = 0;
-  while (size >= 1024 && unit < units.length - 1) {
-    size /= 1024;
-    unit += 1;
-  }
-  return `${size.toFixed(size >= 10 ? 0 : 1)} ${units[unit]}`;
-}
-
-function formatModifiedDate(value: string | null): string | null {
-  if (value === null) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? null : date.toLocaleDateString();
 }

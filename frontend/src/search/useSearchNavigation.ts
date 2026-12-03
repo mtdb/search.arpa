@@ -5,11 +5,15 @@ import {
   mimeTypesMatchNoResults,
 } from "./search-filter-utils";
 import type { SearchUrlState } from "./search-url";
-import { appendSearchUrlState } from "./search-url";
+import {
+  appendSearchUrlState,
+  applySearchUrlState,
+  isVisualSearchMode,
+  rangeFilters,
+  readSearchUrl,
+} from "./search-url";
 import type { Capabilities, Facets, SearchItem, Session } from "./types";
 import type { SearchView } from "./useSearchController";
-
-export type { SearchUrlState } from "./search-url";
 
 export type SearchFilters = {
   index_ids: number[];
@@ -103,8 +107,9 @@ function useInitialSearch(
     if (
       started.current ||
       !shouldStartInitialSearch(session, capabilities, query)
-    )
+    ) {
       return;
+    }
     started.current = true;
     void performSearch(
       query,
@@ -148,60 +153,36 @@ function useBrowserHistory(
     clearSelection,
     performSearch,
   } = options;
+
   useEffect(() => {
     const onPopState = () => {
       const next = readSearchUrl();
-      setQuery(next.query);
-      setView(next.view);
-      clearSelection();
-      setSelectedIndex(next.index);
-      setSelectedMime(next.mime);
-      setSelectedMimeMode(next.mimeMode);
-      setSelectedTags(next.tags);
-      setSelectedSort(next.sort);
-      setSelectedPath(next.path);
-      setSelectedSizeMin(next.sizeMin);
-      setSelectedSizeMax(next.sizeMax);
-      setSelectedDateMin(next.dateMin);
-      setSelectedDateMax(next.dateMax);
+      applySearchUrlState(next, {
+        setQuery,
+        setView,
+        clearSelection,
+        setSelectedIndex,
+        setSelectedMime,
+        setSelectedMimeMode,
+        setSelectedTags,
+        setSelectedSort,
+        setSelectedPath,
+        setSelectedSizeMin,
+        setSelectedSizeMax,
+        setSelectedDateMin,
+        setSelectedDateMax,
+      });
       if (!next.query) {
         setItems([]);
         return;
       }
       started.current = true;
-      const mimeTypes = (facets?.mime_types ?? []).map(
-        (option) => option.mime_type,
-      );
-      const mimeTypesMatchNone = mimeTypesMatchNoResults(
-        mimeTypes,
-        next.view,
-        next.mime,
-        next.mimeMode,
-      );
       void performSearch(
         next.query,
         next.view,
         null,
         false,
-        {
-          index_ids: next.index ? [Number(next.index)] : [],
-          mime_types: mimeTypesForView(
-            mimeTypes,
-            next.view,
-            next.mime,
-            next.mimeMode,
-          ),
-          ...(mimeTypesMatchNone ? { mime_types_match_none: true } : {}),
-          tags:
-            next.view === "privacy"
-              ? next.tags.filter((tag) => tag.startsWith("pii."))
-              : next.tags,
-          paths: next.path ? [next.path] : [],
-          size_min: parseNonNegativeInteger(next.sizeMin),
-          size_max: parseNonNegativeInteger(next.sizeMax),
-          date_min: dateStartEpoch(next.dateMin),
-          date_max: dateEndEpoch(next.dateMax),
-        },
+        filtersFromUrlState(next, facets),
         next.sort,
       );
     };
@@ -234,87 +215,70 @@ function launchSearch(
   nextView: SearchView,
   sortOverride?: SearchSort,
 ): void {
-  const {
-    query,
-    setView,
-    setItems,
-    setWarnings,
-    clearSelection,
-    setSelectedSort,
-    selectedIndex,
-    selectedMime,
-    selectedMimeMode,
-    selectedTags,
-    selectedSort,
-    selectedPath,
-    selectedSizeMin,
-    selectedSizeMax,
-    selectedDateMin,
-    selectedDateMax,
-    filtersFor,
-    performSearch,
-  } = options;
-  const term = query.trim();
+  const term = options.query.trim();
   if (!term) return;
-  const index = selectedIndex;
-  const mime = selectedMime;
-  const mimeMode = selectedMimeMode;
-  const tags = selectedTags;
-  const sort = sortOverride ?? selectedSort;
-  window.history.pushState(
-    {},
-    "",
-    buildSearchUrl({
-      query: term,
-      view: nextView,
-      index,
-      mime,
-      mimeMode,
-      tags,
-      sort,
-      path: selectedPath,
-      sizeMin: selectedSizeMin,
-      sizeMax: selectedSizeMax,
-      dateMin: selectedDateMin,
-      dateMax: selectedDateMax,
-    }),
-  );
-  setItems([]);
-  setWarnings([]);
-  clearSelection();
-  if (sortOverride) setSelectedSort(sortOverride);
-  setView(nextView);
+  const sort = sortOverride ?? options.selectedSort;
+  const state = urlStateFromSelections(options, term, nextView, sort);
+  window.history.pushState({}, "", buildSearchUrl(state));
+  options.setItems([]);
+  options.setWarnings([]);
+  options.clearSelection();
+  if (sortOverride) options.setSelectedSort(sortOverride);
+  options.setView(nextView);
   started.current = true;
-  void performSearch(
+  void options.performSearch(
     term,
     nextView,
     null,
     false,
-    {
-      ...filtersFor(
-        nextView,
-        selectedMime,
-        selectedMimeMode,
-        selectedTags,
-        selectedIndex,
-      ),
-      paths: selectedPath ? [selectedPath] : [],
-      size_min: parseNonNegativeInteger(selectedSizeMin),
-      size_max: parseNonNegativeInteger(selectedSizeMax),
-      date_min: dateStartEpoch(selectedDateMin),
-      date_max: dateEndEpoch(selectedDateMax),
-    },
+    filtersFromSelections(options, nextView, state),
     sort,
   );
+}
+
+function urlStateFromSelections(
+  options: SearchNavigationOptions,
+  term: string,
+  view: SearchView,
+  sort: SearchSort,
+): SearchUrlState {
+  return {
+    query: term,
+    view,
+    index: options.selectedIndex,
+    mime: options.selectedMime,
+    mimeMode: options.selectedMimeMode,
+    tags: options.selectedTags,
+    sort,
+    path: options.selectedPath,
+    sizeMin: options.selectedSizeMin,
+    sizeMax: options.selectedSizeMax,
+    dateMin: options.selectedDateMin,
+    dateMax: options.selectedDateMax,
+  };
+}
+
+function filtersFromSelections(
+  options: SearchNavigationOptions,
+  view: SearchView,
+  state: SearchUrlState,
+): SearchFilters {
+  return {
+    ...options.filtersFor(
+      view,
+      state.mime,
+      state.mimeMode,
+      state.tags,
+      state.index,
+    ),
+    ...rangeFilters(state),
+  };
 }
 
 function buildSearchUrl(state: SearchUrlState): string {
   const params = new URLSearchParams({ q: state.query });
   if (state.view !== "all") params.set("view", state.view);
-  if (
-    state.view === "images" &&
-    new URLSearchParams(window.location.search).get("mode") === "visual"
-  ) {
+  if (state.view === "images" && isVisualSearchMode()) {
     params.set("mode", "visual");
   }
   appendSearchUrlState(params, state);
@@ -334,62 +298,36 @@ function shouldStartInitialSearch(
   );
 }
 
-export function readSearchUrl(): SearchUrlState {
-  const params = new URLSearchParams(window.location.search);
-  const view = params.get("view");
-  const index = params.get("index_id") ?? "";
+/**
+ * Rebuilds filters from a history entry: MIME options come from the known
+ * facets, privacy restricts tags to PII, and ranges include both bounds.
+ */
+export function filtersFromUrlState(
+  state: SearchUrlState,
+  facets: Facets | null,
+): SearchFilters {
+  const mimeTypes = (facets?.mime_types ?? []).map(
+    (option) => option.mime_type,
+  );
+  const mimeTypesMatchNone = mimeTypesMatchNoResults(
+    mimeTypes,
+    state.view,
+    state.mime,
+    state.mimeMode,
+  );
   return {
-    query: params.get("q") ?? "",
-    view:
-      view === "images" || view === "documents" || view === "privacy"
-        ? view
-        : "all",
-    index: /^\d+$/.test(index) ? index : "",
-    mime: [...new Set(params.getAll("mime_type").filter(Boolean))],
-    mimeMode: params.get("mime_mode") === "exclude" ? "exclude" : "include",
-    tags: params.getAll("tag"),
-    sort: parseSort(params.get("sort")),
-    path: params.get("path") ?? "",
-    sizeMin: parseIntegerInput(params.get("size_min")),
-    sizeMax: parseIntegerInput(params.get("size_max")),
-    dateMin: parseDateInput(params.get("date_min")),
-    dateMax: parseDateInput(params.get("date_max")),
+    index_ids: state.index ? [Number(state.index)] : [],
+    mime_types: mimeTypesForView(
+      mimeTypes,
+      state.view,
+      state.mime,
+      state.mimeMode,
+    ),
+    ...(mimeTypesMatchNone ? { mime_types_match_none: true } : {}),
+    tags:
+      state.view === "privacy"
+        ? state.tags.filter((tag) => tag.startsWith("pii."))
+        : state.tags,
+    ...rangeFilters(state),
   };
-}
-
-function parseIntegerInput(value: string | null): string {
-  if (value === null || !/^\d+$/.test(value)) return "";
-  return Number.isSafeInteger(Number(value)) ? value : "";
-}
-
-function parseDateInput(value: string | null): string {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
-  const timestamp = Date.parse(`${value}T00:00:00.000Z`);
-  if (!Number.isFinite(timestamp)) return "";
-  return new Date(timestamp).toISOString().slice(0, 10) === value ? value : "";
-}
-
-export function parseNonNegativeInteger(value: string): number | null {
-  if (!/^\d+$/.test(value)) return null;
-  const number = Number(value);
-  return Number.isSafeInteger(number) ? number : null;
-}
-
-export function dateStartEpoch(value: string): number | null {
-  if (!value) return null;
-  const timestamp = Date.parse(`${value}T00:00:00.000Z`);
-  if (!Number.isFinite(timestamp)) return null;
-  if (new Date(timestamp).toISOString().slice(0, 10) !== value) return null;
-  return timestamp / 1000;
-}
-
-export function dateEndEpoch(value: string): number | null {
-  const start = dateStartEpoch(value);
-  return start === null ? null : start + 86_399;
-}
-
-function parseSort(value: string | null): SearchSort {
-  return value === "name" || value === "modified" || value === "size"
-    ? value
-    : "relevance";
 }

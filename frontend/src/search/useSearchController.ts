@@ -1,9 +1,10 @@
 import type { Dispatch, SetStateAction } from "react";
 import { useRef, useState } from "react";
+import { readSearchUrl } from "./search-url";
 import type { SearchItem, Session } from "./types";
 import { useSearchConnection, useSearchRequests } from "./useSearchBackend";
 import { useSearchFilters } from "./useSearchFilters";
-import { readSearchUrl, useSearchNavigation } from "./useSearchNavigation";
+import { useSearchNavigation } from "./useSearchNavigation";
 
 export type SearchView = "all" | "documents" | "images" | "privacy";
 

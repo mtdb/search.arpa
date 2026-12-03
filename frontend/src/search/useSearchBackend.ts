@@ -1,8 +1,10 @@
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { loadClipTextEncoder } from "./clip-inference";
 import { parseClipTokenizer } from "./clip-tokenizer";
+import { fetchSearchPageWindow } from "./search-page";
+import { isVisualSearchMode } from "./search-url";
 import type {
   Capabilities,
   Facets,
@@ -63,19 +65,21 @@ export function useSearchConnection(session: Session | null) {
   };
 }
 
+export interface SearchRequestsOptions {
+  session: Session | null;
+  capabilities: Capabilities | null;
+  filtersFor: (view: SearchView) => SearchFilters;
+  resetSelectionAnchor: () => void;
+  setItems: Dispatch<SetStateAction<SearchItem[]>>;
+}
+
 export function useSearchRequests({
   session,
   capabilities,
   filtersFor,
   resetSelectionAnchor,
   setItems,
-}: {
-  session: Session | null;
-  capabilities: Capabilities | null;
-  filtersFor: (view: SearchView) => SearchFilters;
-  resetSelectionAnchor: () => void;
-  setItems: Dispatch<SetStateAction<SearchItem[]>>;
-}) {
+}: SearchRequestsOptions) {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -86,9 +90,7 @@ export function useSearchRequests({
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const requestVersionRef = useRef(0);
-  const clipEncoderRef = useRef<((text: string) => Promise<number[]>) | null>(
-    null,
-  );
+  const clipEncoderRef = useRef<SearchTextEncoder | null>(null);
 
   useEffect(
     () => () => {
@@ -97,6 +99,27 @@ export function useSearchRequests({
     },
     [],
   );
+
+  /** Invalidates in-flight responses and releases the active request. */
+  const cancelPendingRequest = useCallback(() => {
+    requestVersionRef.current += 1;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setLoading(false);
+  }, []);
+
+  /** Resets every result facet when filters cannot match anything. */
+  const clearExcludedResults = useCallback(() => {
+    setItems([]);
+    resetSelectionAnchor();
+    setWarnings([]);
+    setTotal(0);
+    setCursor(null);
+    setPage(1);
+    cursorsRef.current = [null];
+    setError(null);
+    setLoading(false);
+  }, [resetSelectionAnchor, setItems]);
 
   const performSearch = useCallback(
     async (
@@ -112,32 +135,17 @@ export function useSearchRequests({
       const csrf = session?.csrf_token;
       if (!csrf || !term.trim()) return;
       if (!capabilities?.features.lexical_search) {
-        requestVersionRef.current += 1;
-        controllerRef.current?.abort();
-        controllerRef.current = null;
-        setLoading(false);
+        cancelPendingRequest();
         if (capabilities) {
-          setError(
-            capabilities.features.reason ?? "Lexical search is unavailable.",
-          );
+          setError(unavailableSearchReason(capabilities));
           if (!append) setItems([]);
         }
         return;
       }
       const filters = filterOverride ?? filtersFor(view);
       if (filters.mime_types_match_none) {
-        requestVersionRef.current += 1;
-        controllerRef.current?.abort();
-        controllerRef.current = null;
-        setItems([]);
-        resetSelectionAnchor();
-        setWarnings([]);
-        setTotal(0);
-        setCursor(null);
-        setPage(1);
-        cursorsRef.current = [null];
-        setLoading(false);
-        setError(null);
+        cancelPendingRequest();
+        clearExcludedResults();
         return;
       }
       const requestVersion = ++requestVersionRef.current;
@@ -147,70 +155,41 @@ export function useSearchRequests({
       setLoading(true);
       setError(null);
       try {
-        const visualMode =
-          view === "images" &&
-          new URLSearchParams(window.location.search).get("mode") === "visual";
-        let visual: { model_id: number; embedding: number[] } | undefined;
-        if (visualMode) {
-          if (!capabilities?.features.visual_search) {
-            throw new Error(
-              "Configure the local CLIP model and tokenizer to use Visual search.",
-            );
-          }
-          if (!clipEncoderRef.current) {
-            const assets = await api.clipAssets(csrf);
-            clipEncoderRef.current = await loadClipTextEncoder(
-              assets.model,
-              parseClipTokenizer(assets.tokenizer),
-            );
-          }
-          const model = capabilities.models.find(
-            (item) => item.size === 512 && item.text_encoder_registered,
-          );
-          if (!model)
-            throw new Error("No compatible CLIP model is registered in sist2.");
-          visual = {
-            model_id: model.id,
-            embedding: await clipEncoderRef.current(term),
-          };
-        }
+        const visual = shouldUseVisualSearch(view)
+          ? await resolveVisualEmbedding({
+              csrf,
+              capabilities,
+              encoderRef: clipEncoderRef,
+              term,
+            })
+          : undefined;
         if (targetPage === 1 && !append) cursorsRef.current = [null];
-        let pageCursor =
-          targetPage === 1
-            ? cursorValue
-            : (cursorsRef.current[targetPage - 1] ?? null);
-        let result: SearchResponse | undefined;
-        let reached =
-          targetPage === 1 ? 1 : Math.max(1, cursorsRef.current.length);
-        while (
-          result === undefined ||
-          (reached < targetPage && Boolean(result.next_cursor))
-        ) {
-          result = await api.search(
-            csrf,
-            term,
-            filters,
-            pageCursor,
-            sort,
-            visual,
-            controller.signal,
-            requestedPageSize,
-          );
-          if (result.next_cursor)
-            cursorsRef.current[reached] = result.next_cursor;
-          if (reached >= targetPage || !result.next_cursor) break;
-          pageCursor = result.next_cursor;
-          reached += 1;
-        }
-        if (!result || requestVersion !== requestVersionRef.current) return;
-        setPage(reached);
+        const { result, page: reachedPage } = await fetchSearchPageWindow({
+          fetchPage: (cursor) =>
+            api.search(
+              csrf,
+              term,
+              filters,
+              cursor,
+              sort,
+              visual,
+              controller.signal,
+              requestedPageSize,
+            ),
+          cursors: cursorsRef.current,
+          targetPage,
+          startCursor: cursorValue,
+        });
+        if (requestVersion !== requestVersionRef.current) return;
+        setPage(reachedPage);
         applySearchResponse(result, append, setItems, resetSelectionAnchor);
         setWarnings(result.warnings);
         setTotal((previous) => (append ? previous : result.total));
         setCursor(result.next_cursor);
       } catch (reason) {
-        if (isAbort(reason) || requestVersion !== requestVersionRef.current)
+        if (isAbort(reason) || requestVersion !== requestVersionRef.current) {
           return;
+        }
         setError(toErrorMessage(reason, "Search failed."));
         if (!append) setItems([]);
       } finally {
@@ -218,12 +197,14 @@ export function useSearchRequests({
       }
     },
     [
+      cancelPendingRequest,
       capabilities,
+      clearExcludedResults,
       filtersFor,
+      pageSize,
       resetSelectionAnchor,
       session,
       setItems,
-      pageSize,
     ],
   );
 
@@ -240,6 +221,57 @@ export function useSearchRequests({
     setError,
     performSearch,
   };
+}
+
+type SearchTextEncoder = (text: string) => Promise<number[]>;
+
+export interface VisualEmbeddingInput {
+  csrf: string;
+  capabilities: Capabilities;
+  encoderRef: MutableRefObject<SearchTextEncoder | null>;
+  term: string;
+}
+
+/**
+ * Loads the local CLIP assets once and embeds the query for visual search.
+ * Any missing capability is reported as a user-facing configuration error.
+ */
+export async function resolveVisualEmbedding({
+  csrf,
+  capabilities,
+  encoderRef,
+  term,
+}: VisualEmbeddingInput): Promise<{
+  model_id: number;
+  embedding: number[];
+}> {
+  if (!capabilities.features.visual_search) {
+    throw new Error(
+      "Configure the local CLIP model and tokenizer to use Visual search.",
+    );
+  }
+  if (!encoderRef.current) {
+    const assets = await api.clipAssets(csrf);
+    encoderRef.current = await loadClipTextEncoder(
+      assets.model,
+      parseClipTokenizer(assets.tokenizer),
+    );
+  }
+  const model = capabilities.models.find(
+    (item) => item.size === 512 && item.text_encoder_registered,
+  );
+  if (!model) {
+    throw new Error("No compatible CLIP model is registered in sist2.");
+  }
+  return { model_id: model.id, embedding: await encoderRef.current(term) };
+}
+
+function shouldUseVisualSearch(view: SearchView): boolean {
+  return view === "images" && isVisualSearchMode();
+}
+
+function unavailableSearchReason(capabilities: Capabilities): string {
+  return capabilities.features.reason ?? "Lexical search is unavailable.";
 }
 
 function applySearchResponse(
