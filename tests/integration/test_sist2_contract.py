@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -168,6 +168,138 @@ def _index_info() -> int:
     assert indices[0]["root"] == FIXTURE_ROOT
     assert indices[0]["models"] == []
     return int(indices[0]["id"])
+
+
+def _app_config(
+    app_origin: str,
+    fixture_url: str,
+    *,
+    mappings: Sequence[IndexPathMapping] = (),
+) -> AppConfig:
+    return AppConfig(
+        server=ServerConfig(
+            port=int(urlsplit(app_origin).port or 0), allowed_origins=[app_origin]
+        ),
+        sist2=Sist2Config(
+            base_url=fixture_url,
+            allowed_origins=[fixture_url],
+            backend="sqlite",
+            supported_versions=[_expected_version()],
+        ),
+        filesystem=FilesystemConfig(index_mappings=list(mappings)),
+    )
+
+
+def _login(client: TestClient, app_origin: str, secret: bytes) -> dict[str, str]:
+    response = client.post(
+        "/api/login",
+        json={"secret": secret.decode()},
+        headers={"Origin": app_origin},
+    )
+    assert response.status_code == 200
+    csrf = client.get("/api/session").json()["csrf_token"]
+    return {"Origin": app_origin, "X-CSRF-Token": csrf}
+
+
+def _search(
+    client: TestClient,
+    headers: dict[str, str],
+    index_id: int,
+    query: str,
+    **options: Any,
+) -> dict[str, Any]:
+    response = client.post(
+        "/api/search",
+        json={
+            "query": query,
+            "page_size": 10,
+            "filters": {"index_ids": [index_id]},
+            **options,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, query
+    return response.json()
+
+
+def _search_all_pages(
+    client: TestClient,
+    headers: dict[str, str],
+    index_id: int,
+    *,
+    query: str,
+    page_size: int,
+    sort: str,
+    expected_total: int | None = None,
+) -> list[dict[str, Any]]:
+    request: dict[str, Any] = {
+        "query": query,
+        "page_size": page_size,
+        "sort": sort,
+        "filters": {"index_ids": [index_id]},
+    }
+    results: list[dict[str, Any]] = []
+    for _ in range(10):
+        response = client.post("/api/search", json=request, headers=headers)
+        assert response.status_code == 200
+        page = response.json()
+        if not results and expected_total is not None:
+            assert page["total"] == expected_total
+        results.extend(page["items"])
+        request["cursor"] = page["next_cursor"]
+        if page["next_cursor"] is None:
+            break
+    else:
+        pytest.fail("fixture pagination exceeded the safety limit")
+    return results
+
+
+def _assert_tied_size_pagination(
+    client: TestClient, headers: dict[str, str], index_id: int
+) -> None:
+    items = _search_all_pages(
+        client,
+        headers,
+        index_id,
+        query="tie-fixture-777",
+        page_size=1,
+        sort="size",
+        expected_total=3,
+    )
+    names = [item["name"] for item in items]
+    assert len(items) == 3
+    assert sorted(names) == [
+        "tie-a-fixture-777.txt",
+        "tie-b-fixture-777.txt",
+        "tie-c-fixture-777.txt",
+    ]
+
+
+def _assert_sort_orders(
+    client: TestClient, headers: dict[str, str], index_id: int
+) -> None:
+    expected_orders = {
+        "name": ["sort-alpha.txt", "sort-bravo.txt", "sort-charlie.txt"],
+        "modified": ["sort-bravo.txt", "sort-charlie.txt", "sort-alpha.txt"],
+        "size": ["sort-bravo.txt", "sort-charlie.txt", "sort-alpha.txt"],
+    }
+    for sort, expected_names in expected_orders.items():
+        items = _search_all_pages(
+            client,
+            headers,
+            index_id,
+            query="sort needle 417",
+            page_size=2,
+            sort=sort,
+        )
+        assert [item["name"] for item in items] == expected_names
+        assert len({item["ref"] for item in items}) == 3
+        if sort == "modified":
+            assert [item["modified_at"] for item in items] == [
+                "2026-01-01T00:00:00Z",
+                "2025-03-01T00:00:00Z",
+                "2025-01-01T00:00:00Z",
+            ]
 
 
 @pytest.fixture(scope="module")
@@ -330,27 +462,12 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
     fixture_url = _fixture_url()
     secret = b"synthetic-app-contract-secret-only"
     app = create_app(
-        AppConfig(
-            server=ServerConfig(port=14093, allowed_origins=[app_origin]),
-            sist2=Sist2Config(
-                base_url=fixture_url,
-                allowed_origins=[fixture_url],
-                backend="sqlite",
-                supported_versions=[_expected_version()],
-            ),
-        ),
+        _app_config(app_origin, fixture_url),
         bootstrap_secret=secret,
     )
 
     with TestClient(app, base_url=app_origin) as client:
-        login = client.post(
-            "/api/login",
-            json={"secret": secret.decode()},
-            headers={"Origin": app_origin},
-        )
-        assert login.status_code == 200
-        csrf = client.get("/api/session").json()["csrf_token"]
-        headers = {"Origin": app_origin, "X-CSRF-Token": csrf}
+        headers = _login(client, app_origin, secret)
 
         nested = client.post(
             "/api/search",
@@ -369,17 +486,8 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
             "coast-folder-fixture-010.txt"
         ]
 
-        described = client.post(
-            "/api/search",
-            json={
-                "query": "described",
-                "page_size": 10,
-                "filters": {"index_ids": [fixture_index_id]},
-            },
-            headers=headers,
-        )
-        assert described.status_code == 200
-        item = described.json()["items"][0]
+        described = _search(client, headers, fixture_index_id, "described")
+        item = described["items"][0]
         file_info = client.get(f"/api/files/{item['ref']}")
         assert file_info.status_code == 200
         assert file_info.json()["name"] == "coast-notes.txt"
@@ -440,86 +548,8 @@ def test_real_app_filters_and_search_after_preserve_fixture_results(
         assert dated.status_code == 200
         assert [item["name"] for item in dated.json()["items"]] == ["coast-notes.txt"]
 
-        for query, expected_names in (
-            ("café", ["query-notes.txt"]),
-            ('quoted "phrase"', ["query-notes.txt"]),
-            ('unterminated"', []),
-        ):
-            response = client.post(
-                "/api/search",
-                json={
-                    "query": query,
-                    "page_size": 10,
-                    "filters": {"index_ids": [fixture_index_id]},
-                },
-                headers=headers,
-            )
-            assert response.status_code == 200
-            assert [item["name"] for item in response.json()["items"]] == (
-                expected_names
-            )
-
-        page_request: dict[str, Any] = {
-            "query": "tie-fixture-777",
-            "page_size": 1,
-            "sort": "size",
-            "filters": {"index_ids": [fixture_index_id]},
-        }
-        names: list[str] = []
-        page_count = 0
-        while page_count < 5:
-            page = client.post("/api/search", json=page_request, headers=headers)
-            assert page.status_code == 200
-            response = page.json()
-            items = response["items"]
-            if page_count == 0:
-                assert response["total"] == 3
-            if not items:
-                break
-            names.extend(item["name"] for item in items)
-            page_request["cursor"] = response["next_cursor"]
-            page_count += 1
-            if response["next_cursor"] is None:
-                break
-
-        assert page_count == 3
-        assert sorted(names) == [
-            "tie-a-fixture-777.txt",
-            "tie-b-fixture-777.txt",
-            "tie-c-fixture-777.txt",
-        ]
-
-        expected_orders = {
-            "name": ["sort-alpha.txt", "sort-bravo.txt", "sort-charlie.txt"],
-            "modified": ["sort-bravo.txt", "sort-charlie.txt", "sort-alpha.txt"],
-            "size": ["sort-bravo.txt", "sort-charlie.txt", "sort-alpha.txt"],
-        }
-        for sort, expected_names in expected_orders.items():
-            sort_request: dict[str, Any] = {
-                "query": "sort needle 417",
-                "page_size": 2,
-                "sort": sort,
-                "filters": {"index_ids": [fixture_index_id]},
-            }
-            sorted_items: list[dict[str, Any]] = []
-            for _ in range(3):
-                response = client.post(
-                    "/api/search", json=sort_request, headers=headers
-                )
-                assert response.status_code == 200
-                page_data = response.json()
-                sorted_items.extend(page_data["items"])
-                sort_request["cursor"] = page_data["next_cursor"]
-                if page_data["next_cursor"] is None:
-                    break
-            assert [item["name"] for item in sorted_items] == expected_names
-            assert len({item["ref"] for item in sorted_items}) == 3
-            if sort == "modified":
-                assert [item["modified_at"] for item in sorted_items] == [
-                    "2026-01-01T00:00:00Z",
-                    "2025-03-01T00:00:00Z",
-                    "2025-01-01T00:00:00Z",
-                ]
+        _assert_tied_size_pagination(client, headers, fixture_index_id)
+        _assert_sort_orders(client, headers, fixture_index_id)
 
 
 def test_real_app_search_handles_punctuation_and_accents(
@@ -529,28 +559,10 @@ def test_real_app_search_handles_punctuation_and_accents(
     app_origin = "http://127.0.0.1:14093"
     fixture_url = _fixture_url()
     secret = b"synthetic-query-contract-secret-only"
-    app = create_app(
-        AppConfig(
-            server=ServerConfig(port=14093, allowed_origins=[app_origin]),
-            sist2=Sist2Config(
-                base_url=fixture_url,
-                allowed_origins=[fixture_url],
-                backend="sqlite",
-                supported_versions=[_expected_version()],
-            ),
-        ),
-        bootstrap_secret=secret,
-    )
+    app = create_app(_app_config(app_origin, fixture_url), bootstrap_secret=secret)
 
     with TestClient(app, base_url=app_origin) as client:
-        login = client.post(
-            "/api/login",
-            json={"secret": secret.decode()},
-            headers={"Origin": app_origin},
-        )
-        assert login.status_code == 200
-        csrf = client.get("/api/session").json()["csrf_token"]
-        headers = {"Origin": app_origin, "X-CSRF-Token": csrf}
+        headers = _login(client, app_origin, secret)
 
         cases = (
             ("café", ["query-notes.txt"]),
@@ -561,19 +573,8 @@ def test_real_app_search_handles_punctuation_and_accents(
             ('unterminated"', []),
         )
         for query, expected_names in cases:
-            response = client.post(
-                "/api/search",
-                json={
-                    "query": query,
-                    "page_size": 10,
-                    "filters": {"index_ids": [fixture_index_id]},
-                },
-                headers=headers,
-            )
-            assert response.status_code == 200, query
-            assert [item["name"] for item in response.json()["items"]] == (
-                expected_names
-            ), query
+            result = _search(client, headers, fixture_index_id, query)
+            assert [item["name"] for item in result["items"]] == expected_names, query
 
 
 def test_real_app_download_forwards_verified_byte_ranges(
@@ -583,28 +584,10 @@ def test_real_app_download_forwards_verified_byte_ranges(
     app_origin = "http://127.0.0.1:14093"
     fixture_url = _fixture_url()
     secret = b"synthetic-range-contract-secret-only"
-    app = create_app(
-        AppConfig(
-            server=ServerConfig(port=14093, allowed_origins=[app_origin]),
-            sist2=Sist2Config(
-                base_url=fixture_url,
-                allowed_origins=[fixture_url],
-                backend="sqlite",
-                supported_versions=[_expected_version()],
-            ),
-        ),
-        bootstrap_secret=secret,
-    )
+    app = create_app(_app_config(app_origin, fixture_url), bootstrap_secret=secret)
 
     with TestClient(app, base_url=app_origin) as client:
-        login = client.post(
-            "/api/login",
-            json={"secret": secret.decode()},
-            headers={"Origin": app_origin},
-        )
-        assert login.status_code == 200
-        csrf = client.get("/api/session").json()["csrf_token"]
-        headers = {"Origin": app_origin, "X-CSRF-Token": csrf}
+        headers = _login(client, app_origin, secret)
         search = client.post(
             "/api/search",
             json={
