@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { loadClipTextEncoder } from "./clip-inference";
 import { parseClipTokenizer } from "./clip-tokenizer";
+import type { SearchPageWindow } from "./search-page";
 import { fetchSearchPageWindow } from "./search-page";
+import { prepareSearch } from "./search-preparation";
 import { isVisualSearchMode } from "./search-url";
 import type {
   Capabilities,
@@ -132,20 +134,23 @@ export function useSearchRequests({
       targetPage = 1,
       requestedPageSize = pageSize,
     ) => {
-      const csrf = session?.csrf_token;
-      if (!csrf || !term.trim()) return;
-      if (!capabilities?.features.lexical_search) {
+      const prepared = prepareSearch({
+        session,
+        capabilities,
+        term,
+        view,
+        filterOverride,
+        filtersFor,
+      });
+      if (prepared.status === "skip") return;
+      if (prepared.status !== "ready") {
         cancelPendingRequest();
-        if (capabilities) {
-          setError(unavailableSearchReason(capabilities));
+        if (prepared.status === "unavailable") {
+          setError(prepared.reason);
           if (!append) setItems([]);
+        } else if (prepared.status === "excluded") {
+          clearExcludedResults();
         }
-        return;
-      }
-      const filters = filterOverride ?? filtersFor(view);
-      if (filters.mime_types_match_none) {
-        cancelPendingRequest();
-        clearExcludedResults();
         return;
       }
       const requestVersion = ++requestVersionRef.current;
@@ -155,37 +160,30 @@ export function useSearchRequests({
       setLoading(true);
       setError(null);
       try {
-        const visual = shouldUseVisualSearch(view)
-          ? await resolveVisualEmbedding({
-              csrf,
-              capabilities,
-              encoderRef: clipEncoderRef,
-              term,
-            })
-          : undefined;
-        if (targetPage === 1 && !append) cursorsRef.current = [null];
-        const { result, page: reachedPage } = await fetchSearchPageWindow({
-          fetchPage: (cursor) =>
-            api.search(
-              csrf,
-              term,
-              filters,
-              cursor,
-              sort,
-              visual,
-              controller.signal,
-              requestedPageSize,
-            ),
-          cursors: cursorsRef.current,
+        const { result, page: reachedPage } = await executeSearchPage({
+          csrf: prepared.csrf,
+          capabilities: prepared.capabilities,
+          term,
+          view,
+          filters: prepared.filters,
+          sort,
           targetPage,
+          pageSize: requestedPageSize,
           startCursor: cursorValue,
+          append,
+          cursorsRef,
+          encoderRef: clipEncoderRef,
+          signal: controller.signal,
         });
         if (requestVersion !== requestVersionRef.current) return;
-        setPage(reachedPage);
-        applySearchResponse(result, append, setItems, resetSelectionAnchor);
-        setWarnings(result.warnings);
-        setTotal((previous) => (append ? previous : result.total));
-        setCursor(result.next_cursor);
+        applySearchPageData(result, reachedPage, append, {
+          setPage,
+          setItems,
+          setWarnings,
+          setTotal,
+          setCursor,
+          resetSelectionAnchor,
+        });
       } catch (reason) {
         if (isAbort(reason) || requestVersion !== requestVersionRef.current) {
           return;
@@ -270,8 +268,79 @@ function shouldUseVisualSearch(view: SearchView): boolean {
   return view === "images" && isVisualSearchMode();
 }
 
-function unavailableSearchReason(capabilities: Capabilities): string {
-  return capabilities.features.reason ?? "Lexical search is unavailable.";
+export interface SearchExecutionInput {
+  csrf: string;
+  capabilities: Capabilities;
+  term: string;
+  view: SearchView;
+  filters: SearchFilters;
+  sort: SearchSort;
+  targetPage: number;
+  pageSize: number;
+  startCursor: string | null;
+  append: boolean;
+  cursorsRef: MutableRefObject<(string | null)[]>;
+  encoderRef: MutableRefObject<SearchTextEncoder | null>;
+  signal: AbortSignal;
+}
+
+/**
+ * Resolves the visual embedding when needed, then walks the cursor chain to
+ * the requested page. A new first page discards the previous cursor cache.
+ */
+export async function executeSearchPage({
+  csrf,
+  capabilities,
+  term,
+  view,
+  filters,
+  sort,
+  targetPage,
+  pageSize,
+  startCursor,
+  append,
+  cursorsRef,
+  encoderRef,
+  signal,
+}: SearchExecutionInput): Promise<SearchPageWindow> {
+  const visual = shouldUseVisualSearch(view)
+    ? await resolveVisualEmbedding({ csrf, capabilities, encoderRef, term })
+    : undefined;
+  if (targetPage === 1 && !append) cursorsRef.current = [null];
+  return fetchSearchPageWindow({
+    fetchPage: (cursor) =>
+      api.search(csrf, term, filters, cursor, sort, visual, signal, pageSize),
+    cursors: cursorsRef.current,
+    targetPage,
+    startCursor,
+  });
+}
+
+interface SearchPageSetters {
+  setPage: (page: number) => void;
+  setItems: Dispatch<SetStateAction<SearchItem[]>>;
+  setWarnings: (warnings: string[]) => void;
+  setTotal: Dispatch<SetStateAction<number | null>>;
+  setCursor: (cursor: string | null) => void;
+  resetSelectionAnchor: () => void;
+}
+
+export function applySearchPageData(
+  result: SearchResponse,
+  reachedPage: number,
+  append: boolean,
+  setters: SearchPageSetters,
+): void {
+  setters.setPage(reachedPage);
+  applySearchResponse(
+    result,
+    append,
+    setters.setItems,
+    setters.resetSelectionAnchor,
+  );
+  setters.setWarnings(result.warnings);
+  setters.setTotal((previous) => (append ? previous : result.total));
+  setters.setCursor(result.next_cursor);
 }
 
 function applySearchResponse(

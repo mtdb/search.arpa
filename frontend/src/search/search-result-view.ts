@@ -25,63 +25,75 @@ export interface ResultMessageInput {
  * Builds the user-visible feedback lines in a fixed order: errors, warnings,
  * privacy guidance, loading and the empty state.
  */
-export function buildResultMessages({
-  error,
-  warnings,
+export function buildResultMessages(
+  input: ResultMessageInput,
+): ResultMessage[] {
+  return [
+    ...errorMessages(input.error),
+    ...warningMessages(input.warnings),
+    ...privacyMessages(input),
+    ...statusMessages(input),
+  ];
+}
+
+function errorMessages(error: string | null): ResultMessage[] {
+  if (!error) return [];
+  return [{ id: "error", text: error, tone: "error", role: "alert" }];
+}
+
+function warningMessages(warnings: string[]): ResultMessage[] {
+  return warnings.map((warning, index) => ({
+    id: `warning-${index}`,
+    text: warning,
+    tone: "quiet",
+    role: "status",
+  }));
+}
+
+function privacyMessages({
   view,
   privacyTagCount,
   selectedTags,
-  loading,
-  itemCount,
-  query,
 }: ResultMessageInput): ResultMessage[] {
-  const messages: ResultMessage[] = [];
-  if (error) {
-    messages.push({
-      id: "error",
-      text: error,
-      tone: "error",
-      role: "alert",
-    });
+  if (view !== "privacy") return [];
+  if (privacyTagCount === 0) {
+    return [
+      {
+        id: "privacy-unavailable",
+        text: "No PII tags are available; detection coverage is unknown.",
+        tone: "quiet",
+      },
+    ];
   }
-  warnings.forEach((warning, index) => {
-    messages.push({
-      id: `warning-${index}`,
-      text: warning,
-      tone: "quiet",
-      role: "status",
-    });
-  });
-  if (view === "privacy" && privacyTagCount === 0) {
-    messages.push({
-      id: "privacy-unavailable",
-      text: "No PII tags are available; detection coverage is unknown.",
-      tone: "quiet",
-    });
-  }
-  if (view === "privacy" && privacyTagCount > 0 && selectedTags.length === 0) {
-    messages.push({
+  if (selectedTags.length > 0) return [];
+  return [
+    {
       id: "privacy-all",
       text: "Showing all files with PII tags. Choose a PII tag in Filters to narrow the results.",
       tone: "quiet",
-    });
-  }
+    },
+  ];
+}
+
+function statusMessages({
+  loading,
+  error,
+  itemCount,
+  query,
+}: ResultMessageInput): ResultMessage[] {
   if (loading) {
-    messages.push({
-      id: "loading",
-      text: "Searching…",
-      tone: "quiet",
-      live: "polite",
-    });
+    return [
+      { id: "loading", text: "Searching…", tone: "quiet", live: "polite" },
+    ];
   }
-  if (!loading && !error && itemCount === 0 && query) {
-    messages.push({
+  if (error || itemCount > 0 || !query) return [];
+  return [
+    {
       id: "empty",
       text: "No matching files. Try another term.",
       tone: "quiet",
-    });
-  }
-  return messages;
+    },
+  ];
 }
 
 export interface PageNumberInput {
