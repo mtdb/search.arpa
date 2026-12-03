@@ -55,9 +55,9 @@ test("renders hostile result metadata and preview content as text", async ({
                 { id: "hostile", text: hostileContent, match: "false" },
               ],
               tags: ["<script>window.__xss=4</script>"],
-              thumbnail_available: false,
+              thumbnail_available: true,
               archive_member: false,
-              thumbnail_url: null,
+              thumbnail_url: "/api/files/synthetic:hostile/thumbnail",
               actions: { preview: true, download: true, trash: false },
             },
           ],
@@ -81,6 +81,15 @@ test("renders hostile result metadata and preview content as text", async ({
 
   await page.goto("/search?q=synthetic");
   await expect(page.locator(".result-title")).toContainText(hostileName);
+  await page.locator(".result-title").hover();
+  const previewTooltip = page.getByRole("tooltip");
+  await expect(previewTooltip).toBeVisible({ timeout: 1500 });
+  await expect(previewTooltip.locator("img")).toHaveAttribute(
+    "src",
+    "/api/files/synthetic:hostile/thumbnail",
+  );
+  await page.mouse.move(0, 0);
+  await expect(previewTooltip).toHaveCount(0);
   await expect(page.locator(".metadata")).not.toContainText("[object Object]");
   await expect(page.locator(".snippet")).toContainText(hostileContent);
   await expect(page.locator(".tags")).toContainText(

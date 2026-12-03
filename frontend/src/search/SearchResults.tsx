@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import type { SearchItem } from "./types";
 import type { SearchView } from "./useSearchController";
 import type { SearchSort } from "./useSearchNavigation";
@@ -58,8 +59,34 @@ export function SearchResults(props: SearchResultsProps) {
             </p>
             <SortControl value={props.sort} onChange={props.onSort} />
             <div className="results-preferences">
-              <label>Navigation <select aria-label="Navigation" value={props.mode} onChange={(e) => props.onMode(e.currentTarget.value as "pages" | "infinite")}><option value="pages">Pages</option><option value="infinite">Infinite scroll</option></select></label>
-              <label>Results per page <select aria-label="Results per page" value={props.pageSize} onChange={(e) => props.onPageSize(Number(e.currentTarget.value))}><option value={10}>10</option><option value={25}>25</option><option value={30}>30</option><option value={50}>50</option></select></label>
+              <label>
+                Navigation{" "}
+                <select
+                  aria-label="Navigation"
+                  value={props.mode}
+                  onChange={(e) =>
+                    props.onMode(e.currentTarget.value as "pages" | "infinite")
+                  }
+                >
+                  <option value="pages">Pages</option>
+                  <option value="infinite">Infinite scroll</option>
+                </select>
+              </label>
+              <label>
+                Results per page{" "}
+                <select
+                  aria-label="Results per page"
+                  value={props.pageSize}
+                  onChange={(e) =>
+                    props.onPageSize(Number(e.currentTarget.value))
+                  }
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={30}>30</option>
+                  <option value={50}>50</option>
+                </select>
+              </label>
             </div>
           </div>
           {props.trashEnabled && (
@@ -96,12 +123,61 @@ export function SearchResults(props: SearchResultsProps) {
             onClear={props.onClearSelection}
             onPrepare={props.onPrepareTrash}
           />
-          {props.mode === "pages" && <nav aria-label="Result pages" className="pagination">
-            {props.page > 1 && <button type="button" onClick={() => props.onPage(props.page - 1)}>Previous</button>}
-            {Array.from({ length: Math.min(7, Math.max(props.page, props.total ? Math.ceil(props.total / props.pageSize) : props.page + (props.cursor ? 1 : 0))) }, (_, i) => Math.max(1, props.page - 3) + i).map((number) => <button key={number} type="button" aria-current={number === props.page ? "page" : undefined} disabled={props.loading} onClick={() => props.onPage(number)}>{number}</button>)}
-            {props.cursor && <button type="button" disabled={props.loading} onClick={() => props.onPage(props.page + 1)}>Next</button>}
-          </nav>}
-          {props.mode === "infinite" && props.cursor && <button className="secondary-button next-page" disabled={props.loading} onClick={props.onMore} type="button">More results</button>}
+          {props.mode === "pages" && (
+            <nav aria-label="Result pages" className="pagination">
+              {props.page > 1 && (
+                <button
+                  type="button"
+                  onClick={() => props.onPage(props.page - 1)}
+                >
+                  Previous
+                </button>
+              )}
+              {Array.from(
+                {
+                  length: Math.min(
+                    7,
+                    Math.max(
+                      props.page,
+                      props.total
+                        ? Math.ceil(props.total / props.pageSize)
+                        : props.page + (props.cursor ? 1 : 0),
+                    ),
+                  ),
+                },
+                (_, i) => Math.max(1, props.page - 3) + i,
+              ).map((number) => (
+                <button
+                  key={number}
+                  type="button"
+                  aria-current={number === props.page ? "page" : undefined}
+                  disabled={props.loading}
+                  onClick={() => props.onPage(number)}
+                >
+                  {number}
+                </button>
+              ))}
+              {props.cursor && (
+                <button
+                  type="button"
+                  disabled={props.loading}
+                  onClick={() => props.onPage(props.page + 1)}
+                >
+                  Next
+                </button>
+              )}
+            </nav>
+          )}
+          {props.mode === "infinite" && props.cursor && (
+            <button
+              className="secondary-button next-page"
+              disabled={props.loading}
+              onClick={props.onMore}
+              type="button"
+            >
+              More results
+            </button>
+          )}
         </section>
       )}
     </>
@@ -212,12 +288,7 @@ function ResultList({
   onToggle,
 }: Pick<
   SearchResultsProps,
-  | "items"
-  | "selectedItems"
-  | "trashEnabled"
-  | "view"
-  | "onPreview"
-  | "onToggle"
+  "items" | "selectedItems" | "trashEnabled" | "view" | "onPreview" | "onToggle"
 >) {
   const selectedRefs = new Set(selectedItems.map((item) => item.ref));
   const Result = view === "images" ? ImageResult : TextResult;
@@ -320,13 +391,13 @@ function TextResult({
         className="selection-check"
       />
       <div className="result-copy">
-        <button
+        <PreviewTrigger
           className="result-title"
-          onClick={() => onPreview(item)}
-          type="button"
+          item={item}
+          onPreview={onPreview}
         >
           {item.name}
-        </button>
+        </PreviewTrigger>
         <Metadata item={item} />
         <Snippet item={item} />
         {item.tags.length > 0 && (
@@ -344,13 +415,13 @@ function TextResult({
       </div>
       <div className="result-actions">
         {item.actions.preview && (
-          <button
+          <PreviewTrigger
             className="quiet-button"
-            onClick={() => onPreview(item)}
-            type="button"
+            item={item}
+            onPreview={onPreview}
           >
             Preview
-          </button>
+          </PreviewTrigger>
         )}
         {item.actions.download && (
           <a
@@ -362,6 +433,58 @@ function TextResult({
         )}
       </div>
     </article>
+  );
+}
+
+function PreviewTrigger({
+  item,
+  onPreview,
+  className,
+  children,
+}: {
+  item: SearchItem;
+  onPreview: (item: SearchItem) => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const [visible, setVisible] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const show = () => {
+    if (!item.thumbnail_url) return;
+    timer.current = setTimeout(() => setVisible(true), 350);
+  };
+  const hide = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setVisible(false);
+  };
+
+  return (
+    <span className="preview-trigger" onMouseEnter={show} onMouseLeave={hide}>
+      <button
+        aria-describedby={visible ? `preview-tip-${item.ref}` : undefined}
+        className={className}
+        onBlur={hide}
+        onClick={() => onPreview(item)}
+        onFocus={show}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") hide();
+        }}
+        onTouchStart={hide}
+        type="button"
+      >
+        {children}
+      </button>
+      {visible && item.thumbnail_url && (
+        <span
+          className="preview-tooltip"
+          id={`preview-tip-${item.ref}`}
+          role="tooltip"
+        >
+          <img src={item.thumbnail_url} alt="" />
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -393,13 +516,9 @@ function ImageResult({
           <span className="missing-thumbnail">Preview unavailable</span>
         )}
       </button>
-      <button
-        className="image-title"
-        onClick={() => onPreview(item)}
-        type="button"
-      >
+      <PreviewTrigger className="image-title" item={item} onPreview={onPreview}>
         {item.name}
-      </button>
+      </PreviewTrigger>
       <p className="metadata">
         {[
           formatSize(item.size_bytes) ?? item.mime_type,
