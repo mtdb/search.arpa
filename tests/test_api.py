@@ -20,12 +20,17 @@ from urllib.parse import unquote
 
 import httpx
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import ValidationError
 
 from search_arpa import main as search_arpa_main
 from search_arpa.api import trash as trash_api
-from search_arpa.api.search import build_search_body
+from search_arpa.api.search import (
+    CursorClaims,
+    build_search_body,
+    decode_cursor,
+    encode_cursor,
+)
 from search_arpa.api.session import SessionRoutes
 from search_arpa.config import (
     AppConfig,
@@ -369,9 +374,11 @@ def test_visual_search_body_matches_pinned_upstream_query_shape() -> None:
 
     body = build_search_body(
         data,
-        fingerprint="synthetic-fingerprint",
-        session_id="synthetic-session",
-        key=BOOTSTRAP_SECRET,
+        CursorClaims(
+            fingerprint="synthetic-fingerprint",
+            session_id="synthetic-session",
+            signing_key=BOOTSTRAP_SECRET,
+        ),
     )
 
     assert body["model"] == 3
@@ -414,12 +421,35 @@ def test_pii_color_tag_filter_uses_sist2_parent_tag() -> None:
 
     body = build_search_body(
         data,
-        fingerprint="synthetic-fingerprint",
-        session_id="synthetic-session",
-        key=BOOTSTRAP_SECRET,
+        CursorClaims(
+            fingerprint="synthetic-fingerprint",
+            session_id="synthetic-session",
+            signing_key=BOOTSTRAP_SECRET,
+        ),
     )
 
     assert body["tags"] == ["pii.detected", "synthetic.tag"]
+
+
+def test_cursor_round_trip_is_bound_to_query_and_session() -> None:
+    claims = CursorClaims(
+        fingerprint="synthetic-fingerprint",
+        session_id="synthetic-session",
+        signing_key=BOOTSTRAP_SECRET,
+    )
+    after = ["-1.25", DOCUMENT_DECIMAL_ID]
+
+    cursor = encode_cursor(after, claims)
+
+    assert decode_cursor(cursor, claims) == after
+    for mismatch in (
+        CursorClaims(claims.fingerprint, "other-session", claims.signing_key),
+        CursorClaims("other-fingerprint", claims.session_id, claims.signing_key),
+        CursorClaims(claims.fingerprint, claims.session_id, b"other-signing-key"),
+    ):
+        with pytest.raises(HTTPException) as rejected:
+            decode_cursor(cursor, mismatch)
+        assert rejected.value.status_code == 400
 
 
 def test_visual_search_refuses_unregistered_models() -> None:

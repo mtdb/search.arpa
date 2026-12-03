@@ -9,6 +9,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
@@ -48,23 +49,56 @@ SEARCH_SORTS = {
 }
 
 
+@dataclass(frozen=True)
+class CursorClaims:
+    """Bind a pagination cursor to one query, session, and signing key."""
+
+    fingerprint: str
+    session_id: str
+    signing_key: bytes
+
+
+@dataclass(frozen=True)
+class _RelativeFile:
+    """An indexed file location relative to its index root."""
+
+    directory: str
+    name: str
+    extension: str
+
+
 def _visual_index_ids(info: dict[str, Any], model_id: int) -> list[int]:
     indices = info.get("indices")
     if not isinstance(indices, list):
         return []
     result: list[int] = []
     for index in indices:
-        index_id = index.get("id") if isinstance(index, dict) else None
-        models = index.get("models") if isinstance(index, dict) else None
-        has_model = isinstance(models, list) and any(
-            isinstance(model, dict)
-            and model.get("id") == model_id
-            and model.get("size") == 512
-            for model in models
-        )
-        if isinstance(index_id, int) and not isinstance(index_id, bool) and has_model:
+        index_id = _visual_index(index, model_id)
+        if index_id is not None:
             result.append(index_id)
     return result
+
+
+def _visual_index(index: object, model_id: int) -> int | None:
+    if not isinstance(index, dict):
+        return None
+    index_id = index.get("id")
+    if not isinstance(index_id, int) or isinstance(index_id, bool):
+        return None
+    if not _has_clip_model(index.get("models"), model_id):
+        return None
+    return index_id
+
+
+def _has_clip_model(models: object, model_id: int) -> bool:
+    if not isinstance(models, list):
+        return False
+    return any(
+        isinstance(model, dict)
+        and model.get("id") == model_id
+        and model.get("size") == 512
+        for model in models
+    )
 
 
 class SearchRoutes:
@@ -109,9 +143,12 @@ class SearchRoutes:
                     }
                 )
         fingerprint = cursor_fingerprint(data.model_dump())
-        upstream = build_search_body(
-            data, fingerprint, session_id, self.context.signing_key
+        claims = CursorClaims(
+            fingerprint=fingerprint,
+            session_id=session_id,
+            signing_key=self.context.signing_key,
         )
+        upstream = build_search_body(data, claims)
         response = await self.context.provider.search(upstream)
         hits = _search_hits(response)
         results = [
@@ -129,9 +166,7 @@ class SearchRoutes:
             items,
             hits,
             suppressed,
-            fingerprint,
-            session_id,
-            self.context.signing_key,
+            claims,
             self.context,
             info,
             data.page_size,
@@ -189,7 +224,9 @@ class SearchRoutes:
         mapping = self.context.mapped_index(info, index_id, require_trash=False)
         if mapping is None:
             return False
-        return _candidate_is_missing(mapping, path, name, extension, stale_candidates)
+        return _candidate_is_missing(
+            mapping, _RelativeFile(path, name, extension), stale_candidates
+        )
 
     async def file_info(self, ref: str, request: Request) -> dict[str, Any]:
         session_id = self.context.require_session(request, csrf=False)
@@ -259,58 +296,83 @@ class SearchRoutes:
             )
         await self.context.validate_document(sid, name, extension, path)
         requested_range = _parse_byte_range(request.headers.get("range"), size)
-        upstream_headers = (
-            {"Range": f"bytes={requested_range[0]}-{requested_range[1]}"}
-            if requested_range is not None
-            else None
-        )
+        upstream_headers = {"Accept-Encoding": "identity"}
+        if requested_range is not None:
+            upstream_headers["Range"] = (
+                f"bytes={requested_range[0]}-{requested_range[1]}"
+            )
         stream_context = self.context.provider.stream(
             f"f/{quote(sid, safe='.')}",
             limit=MAX_DOWNLOAD_BYTES,
-            request_headers={"Accept-Encoding": "identity", **(upstream_headers or {})},
+            request_headers=upstream_headers,
         )
         upstream_response = await stream_context.__aenter__()
-        upstream_response_headers = upstream_response.headers
-        upstream_status = upstream_response.status_code
-        filename = _filename(name, extension)
-        response_headers = {
-            "Content-Disposition": (
-                f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
-            ),
-            "Accept-Ranges": "bytes",
-        }
-        status_code = 200
-        expected_length = size
-        if requested_range is not None:
-            start, end = requested_range
-            expected_content_range = f"bytes {start}-{end}/{size}"
-            if (
-                upstream_status != 206
-                or upstream_response_headers.get("Content-Range")
-                != expected_content_range
-            ):
-                await stream_context.__aexit__(None, None, None)
-                raise UpstreamError("sist2 returned an incompatible byte range")
-            response_headers["Content-Range"] = expected_content_range
-            status_code = 206
-            expected_length = end - start + 1
-        elif upstream_status != 200:
+        try:
+            plan = _download_plan(
+                requested_range=requested_range,
+                size=size,
+                filename=_filename(name, extension),
+                upstream=upstream_response,
+            )
+        except BaseException:
+            # The StreamingResponse only owns the stream once validation passes,
+            # so every early exit must release it, including cancellation.
             await stream_context.__aexit__(None, None, None)
-            raise UpstreamError("sist2 returned an incompatible download response")
-        content_length = upstream_response_headers.get("Content-Length")
-        if content_length is not None:
-            if expected_length is not None and int(content_length) != expected_length:
-                await stream_context.__aexit__(None, None, None)
-                raise UpstreamError("sist2 returned an incompatible file length")
-            response_headers["Content-Length"] = content_length
+            raise
         return StreamingResponse(
             _stream_download(
-                upstream_response, stream_context, expected_length=expected_length
+                upstream_response,
+                stream_context,
+                expected_length=plan.expected_length,
             ),
             media_type=mime or "application/octet-stream",
-            headers=response_headers,
-            status_code=status_code,
+            headers=plan.headers,
+            status_code=plan.status_code,
         )
+
+
+@dataclass(frozen=True)
+class _DownloadPlan:
+    status_code: int
+    headers: dict[str, str]
+    expected_length: int | None
+
+
+def _download_plan(
+    *,
+    requested_range: tuple[int, int] | None,
+    size: int | None,
+    filename: str,
+    upstream: httpx.Response,
+) -> _DownloadPlan:
+    headers = {
+        "Content-Disposition": (
+            f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+        ),
+        "Accept-Ranges": "bytes",
+    }
+    if requested_range is None:
+        if upstream.status_code != 200:
+            raise UpstreamError("sist2 returned an incompatible download response")
+        expected_length = size
+        status_code = 200
+    else:
+        start, end = requested_range
+        content_range = f"bytes {start}-{end}/{size}"
+        if (
+            upstream.status_code != 206
+            or upstream.headers.get("Content-Range") != content_range
+        ):
+            raise UpstreamError("sist2 returned an incompatible byte range")
+        headers["Content-Range"] = content_range
+        expected_length = end - start + 1
+        status_code = 206
+    content_length = upstream.headers.get("Content-Length")
+    if content_length is not None:
+        if expected_length is not None and int(content_length) != expected_length:
+            raise UpstreamError("sist2 returned an incompatible file length")
+        headers["Content-Length"] = content_length
+    return _DownloadPlan(status_code, headers, expected_length)
 
 
 _BYTE_RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)", re.IGNORECASE)
@@ -319,24 +381,35 @@ _BYTE_RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)", re.IGNORECASE)
 def _parse_byte_range(value: str | None, size: int | None) -> tuple[int, int] | None:
     if value is None:
         return None
+    first_text, last_text, total = _byte_range_groups(value, size)
+    if first_text:
+        return _bounded_range(int(first_text), last_text, total)
+    if last_text:
+        return _suffix_range(int(last_text), total)
+    raise _range_not_satisfiable(total)
+
+
+def _byte_range_groups(value: str, size: int | None) -> tuple[str, str, int]:
     if len(value) > 128:
         raise _range_not_satisfiable(size)
     match = _BYTE_RANGE_RE.fullmatch(value.strip())
     if match is None or size is None or size <= 0:
         raise _range_not_satisfiable(size)
     first_text, last_text = match.groups()
-    if not first_text and not last_text:
+    return first_text, last_text, size
+
+
+def _bounded_range(first: int, last_text: str, size: int) -> tuple[int, int]:
+    last = min(int(last_text), size - 1) if last_text else size - 1
+    if first >= size or last < first:
         raise _range_not_satisfiable(size)
-    if first_text:
-        first = int(first_text)
-        last = min(int(last_text), size - 1) if last_text else size - 1
-        if first >= size or last < first:
-            raise _range_not_satisfiable(size)
-        return first, last
-    suffix_length = int(last_text)
-    if suffix_length <= 0:
+    return first, last
+
+
+def _suffix_range(length: int, size: int) -> tuple[int, int]:
+    if length <= 0:
         raise _range_not_satisfiable(size)
-    return max(size - suffix_length, 0), size - 1
+    return max(size - length, 0), size - 1
 
 
 def _range_not_satisfiable(size: int | None) -> HTTPException:
@@ -377,21 +450,21 @@ def cursor_fingerprint(body: dict[str, Any]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def encode_cursor(
-    sort: list[str], fingerprint: str, session_id: str, key: bytes
-) -> str:
+def encode_cursor(sort: list[str], claims: CursorClaims) -> str:
     payload = json.dumps(
-        {"after": sort, "query": fingerprint, "session": session_id},
+        {
+            "after": sort,
+            "query": claims.fingerprint,
+            "session": claims.session_id,
+        },
         separators=(",", ":"),
         sort_keys=True,
     ).encode()
-    signature = hmac.new(key, payload, hashlib.sha256).digest()
+    signature = hmac.new(claims.signing_key, payload, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(payload + signature).decode().rstrip("=")
 
 
-def build_search_body(
-    data: SearchRequest, fingerprint: str, session_id: str, key: bytes
-) -> dict[str, Any]:
+def build_search_body(data: SearchRequest, claims: CursorClaims) -> dict[str, Any]:
     body: dict[str, Any] = {
         "pageSize": data.page_size,
         "sort": SEARCH_SORTS[data.sort],
@@ -415,7 +488,7 @@ def build_search_body(
     if data.cursor is None:
         body["fetchAggregations"] = True
     else:
-        body["after"] = decode_cursor(data.cursor, fingerprint, session_id, key)
+        body["after"] = decode_cursor(data.cursor, claims)
     _add_filters(body, data.filters)
     return body
 
@@ -443,15 +516,13 @@ def _sist2_tag_filter(tag: str) -> str:
     return tag
 
 
-def decode_cursor(
-    token: str, fingerprint: str, session_id: str, key: bytes
-) -> list[str]:
-    value, signature, payload = _cursor_parts(token, key)
-    _validate_cursor(value, signature, payload, fingerprint, session_id, key)
+def decode_cursor(token: str, claims: CursorClaims) -> list[str]:
+    value, signature, payload = _cursor_parts(token)
+    _validate_cursor(value, signature, payload, claims)
     return cast(list[str], value["after"])
 
 
-def _cursor_parts(token: str, key: bytes) -> tuple[dict[str, Any], bytes, bytes]:
+def _cursor_parts(token: str) -> tuple[dict[str, Any], bytes, bytes]:
     try:
         raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
         payload, signature = raw[:-32], raw[-32:]
@@ -467,14 +538,15 @@ def _validate_cursor(
     value: dict[str, Any],
     signature: bytes,
     payload: bytes,
-    fingerprint: str,
-    session_id: str,
-    key: bytes,
+    claims: CursorClaims,
 ) -> None:
-    expected = hmac.new(key, payload, hashlib.sha256).digest()
+    expected = hmac.new(claims.signing_key, payload, hashlib.sha256).digest()
     if not hmac.compare_digest(signature, expected):
         raise HTTPException(status_code=400, detail="invalid search cursor")
-    if value.get("query") != fingerprint or value.get("session") != session_id:
+    if (
+        value.get("query") != claims.fingerprint
+        or value.get("session") != claims.session_id
+    ):
         raise HTTPException(status_code=400, detail="invalid search cursor")
     after = value.get("after")
     if not isinstance(after, list) or not after:
@@ -498,15 +570,13 @@ def _search_response(
     items: list[SearchResult],
     hits: list[dict[str, Any]],
     suppressed: bool,
-    fingerprint: str,
-    session_id: str,
-    key: bytes,
+    claims: CursorClaims,
     context: ApiContext,
     info: dict[str, Any],
     page_size: int,
 ) -> dict[str, Any]:
     total = _search_total(response)
-    next_cursor = _next_cursor(hits, page_size, fingerprint, session_id, key)
+    next_cursor = _next_cursor(hits, page_size, claims)
     warnings = []
     if suppressed:
         total = None
@@ -515,7 +585,9 @@ def _search_response(
             "until refresh."
         )
     return {
-        "items": [_serialize_item(item, session_id, context, info) for item in items],
+        "items": [
+            _serialize_item(item, claims.session_id, context, info) for item in items
+        ],
         "next_cursor": next_cursor,
         "total": total,
         "total_relation": "eq" if total is not None and not suppressed else "unknown",
@@ -535,9 +607,7 @@ def _search_total(response: dict[str, Any]) -> int | None:
 def _next_cursor(
     hits: list[dict[str, Any]],
     page_size: int,
-    fingerprint: str,
-    session_id: str,
-    key: bytes,
+    claims: CursorClaims,
 ) -> str | None:
     if not hits or len(hits) != page_size:
         return None
@@ -546,7 +616,7 @@ def _next_cursor(
         not isinstance(value, str) for value in raw_sort
     ):
         return None
-    return encode_cursor(raw_sort, fingerprint, session_id, key)
+    return encode_cursor(raw_sort, claims)
 
 
 def _serialize_item(
@@ -587,14 +657,15 @@ def _preview_available(item: SearchResult) -> bool:
 
 def _candidate_is_missing(
     mapping: IndexPathMapping,
-    path: str,
-    name: str,
-    extension: str,
+    file: _RelativeFile,
     stale_candidates: set[Path],
 ) -> bool:
     try:
         candidate, relative_path = mapped_candidate_path(
-            mapping, relative_directory=path, name=name, extension=extension
+            mapping,
+            relative_directory=file.directory,
+            name=file.name,
+            extension=file.extension,
         )
     except UnsafeTargetError:
         return False
