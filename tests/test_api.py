@@ -11,8 +11,8 @@ import shutil
 import sys
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
-from dataclasses import asdict
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -52,6 +52,9 @@ INDEX_ID = 10
 DOCUMENT_ID = 7
 DOCUMENT_DECIMAL_ID = str((INDEX_ID << 32) | DOCUMENT_ID)
 DOCUMENT_SID = f"{INDEX_ID:08x}.{DOCUMENT_ID:08x}"
+UPSTREAM_ROOT = "/fixture/corpus/"
+SYNTHETIC_NOTE_TEXT = "Synthetic local note and text.\n"
+SYNTHETIC_NOTE = SYNTHETIC_NOTE_TEXT.encode()
 ApiCase = Callable[[httpx.AsyncClient], Awaitable[None]]
 
 
@@ -59,6 +62,35 @@ ApiCase = Callable[[httpx.AsyncClient], Awaitable[None]]
 def local_filesystem_tmp_path() -> Iterator[Path]:
     with TemporaryDirectory(prefix=".search-arpa-api-trash-", dir=Path.cwd()) as root:
         yield Path(root)
+
+
+def auth_headers(csrf: str) -> dict[str, str]:
+    return {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+
+
+async def search_local(
+    client: httpx.AsyncClient,
+    csrf: str,
+    *,
+    filters: dict[str, Any] | None = None,
+) -> httpx.Response:
+    body: dict[str, Any] = {"query": "local"}
+    if filters is not None:
+        body["filters"] = filters
+    return await client.post("/api/search", json=body, headers=auth_headers(csrf))
+
+
+async def get_capabilities(client: httpx.AsyncClient) -> dict[str, Any]:
+    response = await client.get("/api/capabilities")
+    assert response.status_code == 200
+    return cast(dict[str, Any], response.json())
+
+
+def require_desktop_trash_backend() -> None:
+    if shutil.which("gio") is None:
+        pytest.skip("GIO is not installed")
+    if os.getuid() == 0:
+        pytest.skip("Trash integration must run as an unprivileged user")
 
 
 def synthetic_transport(
@@ -70,8 +102,89 @@ def synthetic_transport(
     missing_document: bool = False,
     models: list[dict[str, Any]] | None = None,
     rewrite_url: str | None = None,
+    index_ids: Sequence[int] = (INDEX_ID,),
 ) -> tuple[httpx.MockTransport, list[dict[str, Any]]]:
     requests: list[dict[str, Any]] = []
+
+    def index_listing() -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "version": version,
+                "searchBackend": "sqlite",
+                "indices": [
+                    {
+                        "id": index_id,
+                        "name": f"synthetic-{index_id}",
+                        "root": UPSTREAM_ROOT,
+                        "rewriteUrl": rewrite_url,
+                        "models": models or [],
+                    }
+                    for index_id in index_ids
+                ],
+            },
+        )
+
+    def search_results() -> httpx.Response:
+        hits = []
+        for index_id in index_ids:
+            decimal_id = str((index_id << 32) | DOCUMENT_ID)
+            hits.append(
+                {
+                    "_id": decimal_id,
+                    "_source": {
+                        "index": index_id,
+                        "name": "local-note",
+                        "extension": "txt",
+                        "path": "notes",
+                        "mime": mime_type,
+                        "size": 31,
+                        "thumbnail": thumbnail,
+                        "tag": ["synthetic"],
+                    },
+                    "highlight": {
+                        "content": ("Synthetic <mark>local</mark> note &amp; text.")
+                    },
+                    "sort": ["-1.25", decimal_id],
+                }
+            )
+        return httpx.Response(
+            200,
+            json={
+                "hits": {"hits": hits},
+                "aggregations": {"total_count": {"value": len(hits)}},
+            },
+        )
+
+    def document_metadata() -> httpx.Response:
+        if missing_document:
+            return httpx.Response(404)
+        return httpx.Response(
+            200,
+            json={"name": "local-note", "extension": "txt", "path": "notes"},
+        )
+
+    def file_content(request: httpx.Request) -> httpx.Response:
+        range_header = request.headers.get("range")
+        if range_header:
+            match = re.fullmatch(r"bytes=(\d+)-(\d+)", range_header)
+            if match is None:
+                return httpx.Response(416)
+            start, end = (int(value) for value in match.groups())
+            return httpx.Response(
+                206,
+                content=SYNTHETIC_NOTE[start : end + 1],
+                headers={
+                    "Content-Type": "text/plain",
+                    "Accept-Ranges": "bytes",
+                    "Content-Range": f"bytes {start}-{end}/{len(SYNTHETIC_NOTE)}",
+                },
+            )
+        return httpx.Response(
+            200,
+            content=SYNTHETIC_NOTE,
+            headers={"Content-Type": "text/plain", "Accept-Ranges": "bytes"},
+        )
 
     async def respond(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
@@ -84,87 +197,21 @@ def synthetic_transport(
         if range_header is not None:
             recorded_request["range"] = range_header
         requests.append(recorded_request)
-        if request.url.path == "/i":
-            return httpx.Response(
-                200,
-                json={
-                    "version": version,
-                    "searchBackend": "sqlite",
-                    "indices": [
-                        {
-                            "id": INDEX_ID,
-                            "name": "synthetic-test-index",
-                            "root": "/fixture/corpus/",
-                            "rewriteUrl": rewrite_url,
-                            "models": models or [],
-                        }
-                    ],
-                },
-            )
-        if request.url.path == "/fts/search":
-            return httpx.Response(
-                200,
-                json={
-                    "hits": {
-                        "hits": [
-                            {
-                                "_id": DOCUMENT_DECIMAL_ID,
-                                "_source": {
-                                    "index": INDEX_ID,
-                                    "name": "local-note",
-                                    "extension": "txt",
-                                    "path": "notes",
-                                    "mime": mime_type,
-                                    "size": 31,
-                                    "thumbnail": thumbnail,
-                                    "tag": ["synthetic"],
-                                },
-                                "highlight": {
-                                    "content": (
-                                        "Synthetic <mark>local</mark> note &amp; text."
-                                    )
-                                },
-                                "sort": ["-1.25", DOCUMENT_DECIMAL_ID],
-                            }
-                        ]
-                    },
-                    "aggregations": {"total_count": {"value": 1}},
-                },
-            )
-        if request.url.path == f"/fts/d/{DOCUMENT_SID}":
-            if missing_document:
-                return httpx.Response(404)
-            return httpx.Response(
-                200,
-                json={"name": "local-note", "extension": "txt", "path": "notes"},
-            )
-        if request.url.path == f"/f/{DOCUMENT_SID}":
-            content = b"Synthetic local note and text.\n"
-            range_header = request.headers.get("range")
-            if range_header:
-                match = re.fullmatch(r"bytes=(\d+)-(\d+)", range_header)
-                if match is None:
-                    return httpx.Response(416)
-                start, end = (int(value) for value in match.groups())
-                return httpx.Response(
-                    206,
-                    content=content[start : end + 1],
-                    headers={
-                        "Content-Type": "text/plain",
-                        "Accept-Ranges": "bytes",
-                        "Content-Range": f"bytes {start}-{end}/{len(content)}",
-                    },
-                )
-            return httpx.Response(
-                200,
-                content=content,
-                headers={"Content-Type": "text/plain", "Accept-Ranges": "bytes"},
-            )
-        if request.url.path == f"/t/{DOCUMENT_SID}" and redirect_thumbnail:
+
+        path = request.url.path
+        if path == "/i":
+            return index_listing()
+        if path == "/fts/search":
+            return search_results()
+        if path.startswith("/fts/d/"):
+            return document_metadata()
+        if path.startswith("/f/"):
+            return file_content(request)
+        if path.startswith("/t/") and redirect_thumbnail:
             return httpx.Response(308, headers={"Location": "http://example.invalid/a"})
-        if request.url.path == "/fts/mimetypes":
+        if path == "/fts/mimetypes":
             return httpx.Response(200, json=[{"mime": "text/plain", "count": 1}])
-        if request.url.path == "/fts/tags":
+        if path == "/fts/tags":
             return httpx.Response(200, json=[{"tag": "synthetic", "count": 1}])
         return httpx.Response(404)
 
@@ -181,7 +228,12 @@ def app_config() -> AppConfig:
     )
 
 
-def trash_app_config(root: Path, *, allow_trash: bool = True) -> AppConfig:
+def trash_app_config(
+    root: Path,
+    *,
+    allow_trash: bool = True,
+    index_ids: Sequence[int] = (INDEX_ID,),
+) -> AppConfig:
     return AppConfig(
         server=ServerConfig(port=18765, allowed_origins=[APP_ORIGIN]),
         sist2=Sist2Config(
@@ -191,13 +243,80 @@ def trash_app_config(root: Path, *, allow_trash: bool = True) -> AppConfig:
         filesystem=FilesystemConfig(
             index_mappings=[
                 IndexPathMapping(
-                    index_id=INDEX_ID,
-                    upstream_root="/fixture/corpus/",
+                    index_id=index_id,
+                    upstream_root=UPSTREAM_ROOT,
                     host_root=root,
                     allow_trash=allow_trash,
                 )
+                for index_id in index_ids
             ]
         ),
+    )
+
+
+@dataclass(frozen=True)
+class SyntheticTrashFixture:
+    """Isolated file tree, journal and XDG trash environment for a trash test."""
+
+    tmp_path: Path
+    root: Path
+    target: Path
+    home: Path
+    xdg_data_home: Path
+    journal_path: Path
+
+    @property
+    def trash_root(self) -> Path:
+        return self.xdg_data_home / "Trash"
+
+    @property
+    def note_directory(self) -> Path:
+        return self.target.parent
+
+    @property
+    def environment(self) -> dict[str, str]:
+        return {"HOME": str(self.home), "XDG_DATA_HOME": str(self.xdg_data_home)}
+
+    def start_app(
+        self,
+        transport: httpx.MockTransport | None = None,
+        *,
+        allow_trash: bool = True,
+        index_ids: Sequence[int] = (INDEX_ID,),
+    ) -> FastAPI:
+        return create_app(
+            trash_app_config(self.root, allow_trash=allow_trash, index_ids=index_ids),
+            bootstrap_secret=BOOTSTRAP_SECRET,
+            upstream_transport=transport or synthetic_transport()[0],
+            journal_path=self.journal_path,
+            trash_environment=self.environment,
+        )
+
+
+def prepare_trash_fixture(
+    tmp_path: Path,
+    *,
+    name: str = "local-note.txt",
+    content: bytes | None = SYNTHETIC_NOTE,
+    note_directory: bool = True,
+) -> SyntheticTrashFixture:
+    (tmp_path / ".search-arpa-synthetic-fixture").touch()
+    root = tmp_path / "mapped-root"
+    target = (root / "notes" / name) if note_directory else (root / name)
+    target.parent.mkdir(parents=True, mode=0o700)
+    if content is not None:
+        target.write_bytes(content)
+    home = tmp_path / "home"
+    xdg_data_home = tmp_path / "xdg-data"
+    home.mkdir(mode=0o700)
+    xdg_data_home.mkdir(mode=0o700)
+    return SyntheticTrashFixture(
+        tmp_path=tmp_path,
+        root=root,
+        target=target,
+        home=home,
+        xdg_data_home=xdg_data_home,
+        journal_path=tmp_path / "state" / "operations.sqlite3",
     )
 
 
@@ -805,8 +924,8 @@ async def prepare_synthetic_target(
     client: httpx.AsyncClient, target: Path
 ) -> tuple[str, dict[str, Any]]:
     csrf = await login(client)
-    headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
-    search = await client.post("/api/search", json={"query": "local"}, headers=headers)
+    headers = auth_headers(csrf)
+    search = await search_local(client, csrf)
     assert search.status_code == 200
     reference = search.json()["items"][0]["ref"]
     prepared = await client.post(
@@ -828,7 +947,7 @@ async def commit_synthetic_review(
     xdg_data_home: Path,
 ) -> tuple[str, Path]:
     idempotency_key = str(uuid.uuid4())
-    headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+    headers = auth_headers(csrf)
     response = await client.post(
         "/api/trash/commit",
         json={"intent_id": review["intent_id"], "idempotency_key": idempotency_key},
@@ -867,9 +986,7 @@ def assert_private_trash_contents(xdg_data_home: Path, target: Path) -> Path:
     trashed_files = list((trash_root / "files").iterdir())
     info_files = list((trash_root / "info").glob("*.trashinfo"))
     assert len(trashed_files) == len(info_files) == 1
-    assert trashed_files[0].read_text(encoding="utf-8") == (
-        "Synthetic local note and text.\n"
-    )
+    assert trashed_files[0].read_text(encoding="utf-8") == SYNTHETIC_NOTE_TEXT
     info = info_files[0].read_text(encoding="utf-8")
     original = next(
         unquote(line.removeprefix("Path="))
@@ -887,7 +1004,7 @@ async def verify_idempotent_replay(
     idempotency_key: str,
     xdg_data_home: Path,
 ) -> None:
-    headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
+    headers = auth_headers(csrf)
     retried = await client.post(
         "/api/trash/commit",
         json={"intent_id": review["intent_id"], "idempotency_key": idempotency_key},
@@ -1013,8 +1130,7 @@ def test_invalid_trash_intents_never_move_synthetic_files(
 async def verify_suppression_and_restore(
     client: httpx.AsyncClient, csrf: str, trashed_file: Path, target: Path
 ) -> None:
-    headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
-    search = await client.post("/api/search", json={"query": "local"}, headers=headers)
+    search = await search_local(client, csrf)
     assert search.status_code == 200
     stale = search.json()
     assert stale["items"] == []
@@ -1022,9 +1138,7 @@ async def verify_suppression_and_restore(
     assert stale["total_relation"] == "unknown"
     assert stale["warnings"]
     trashed_file.rename(target)
-    restored = await client.post(
-        "/api/search", json={"query": "local"}, headers=headers
-    )
+    restored = await search_local(client, csrf)
     assert restored.status_code == 200
     assert len(restored.json()["items"]) == 1
     assert restored.json()["warnings"] == []
@@ -1032,47 +1146,21 @@ async def verify_suppression_and_restore(
 
 def test_two_stage_trash_moves_only_the_selected_synthetic_file(
     local_filesystem_tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    if shutil.which("gio") is None:
-        pytest.skip("GIO is not installed")
-    if os.getuid() == 0:
-        pytest.skip("Trash integration must run as an unprivileged user")
-
-    tmp_path = local_filesystem_tmp_path
-    (tmp_path / ".search-arpa-synthetic-fixture").touch()
-    root = tmp_path / "mapped-root"
-    root.mkdir(mode=0o700)
-    (root / "notes").mkdir(mode=0o700)
-    target = root / "notes" / "local-note.txt"
-    target.write_text("Synthetic local note and text.\n", encoding="utf-8")
-    home = tmp_path / "home"
-    xdg_data_home = tmp_path / "xdg-data"
-    home.mkdir(mode=0o700)
-    xdg_data_home.mkdir(mode=0o700)
+    require_desktop_trash_backend()
+    fixture = prepare_trash_fixture(local_filesystem_tmp_path)
     assert search_arpa_main.TRASH_MUTATIONS_VERIFIED is True
-
-    transport, _ = synthetic_transport()
-    app = create_app(
-        trash_app_config(root),
-        bootstrap_secret=BOOTSTRAP_SECRET,
-        upstream_transport=transport,
-        journal_path=tmp_path / "state" / "operations.sqlite3",
-        trash_environment={
-            "HOME": str(home),
-            "XDG_DATA_HOME": str(xdg_data_home),
-        },
-    )
+    app = fixture.start_app()
 
     async def scenario(client: httpx.AsyncClient) -> None:
-        csrf, review = await prepare_synthetic_target(client, target)
+        csrf, review = await prepare_synthetic_target(client, fixture.target)
         idempotency_key, trashed_file = await commit_synthetic_review(
-            client, csrf, review, target, xdg_data_home
+            client, csrf, review, fixture.target, fixture.xdg_data_home
         )
         await verify_idempotent_replay(
-            client, csrf, review, idempotency_key, xdg_data_home
+            client, csrf, review, idempotency_key, fixture.xdg_data_home
         )
-        await verify_suppression_and_restore(client, csrf, trashed_file, target)
+        await verify_suppression_and_restore(client, csrf, trashed_file, fixture.target)
 
     run_api(app, scenario)
 
