@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useRef, useState } from "react";
 import { api } from "./api";
+import { createIdempotencyKey } from "./idempotency-key";
 import type { Operation, SearchItem, Session, TrashReview } from "./types";
 
 export function useSelection(items: SearchItem[]) {
@@ -121,7 +122,7 @@ export function useTrashActions({
       let operation = await api.commitTrash(
         csrf,
         intentId,
-        window.crypto.randomUUID(),
+        createIdempotencyKey(),
       );
       setTrashOperation(operation);
       while (operation.status === "committing") {
