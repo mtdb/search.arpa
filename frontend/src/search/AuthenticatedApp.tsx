@@ -1,10 +1,16 @@
-import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useRef } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useCallback, useRef, useState } from "react";
 import { SearchControls } from "./SearchControls";
 import { SearchOverlays } from "./SearchOverlays";
 import { SearchResultsSection } from "./SearchResultsSection";
+import { SearchSettingsDialog } from "./SearchSettingsDialog";
 import { StatusPanel } from "./StatusPanel";
 import { createFilterHandlers } from "./search-filter-handlers";
+import type { SearchPreferences } from "./search-preferences";
+import {
+  readSearchPreferences,
+  writeSearchPreferences,
+} from "./search-preferences";
 import type { SearchItem } from "./types";
 import type { useSelection, useTrashActions } from "./useFileActions";
 import type { useIndexMaintenance } from "./useIndexMaintenance";
@@ -43,6 +49,9 @@ export function AuthenticatedApp({
 }: AuthenticatedAppProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const overlayReturnFocusRef = useRef<HTMLElement | null>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const [preferences, setPreferences] = useState(readSearchPreferences);
+  const [showPreferences, setShowPreferences] = useState(false);
   const setInputRef = useCallback((node: HTMLInputElement | null) => {
     inputRef.current = node;
     if (node && window.location.pathname !== "/search") {
@@ -73,11 +82,37 @@ export function AuthenticatedApp({
   };
   const isHome = window.location.pathname !== "/search";
   const visibleTrashNotice = selection.selectionNotice ?? trash.trashNotice;
+  const updatePreferences = (update: Partial<SearchPreferences>) => {
+    const next = { ...preferences, ...update };
+    setPreferences(next);
+    writeSearchPreferences(next);
+  };
+  const changePageSize = (pageSize: number) => {
+    updatePreferences({ pageSize });
+    search.setPageSize(pageSize);
+    if (query.trim()) {
+      void search.performSearch(
+        query,
+        view,
+        null,
+        false,
+        undefined,
+        search.selectedSort,
+        1,
+        pageSize,
+      );
+    }
+  };
 
   return (
     <div className={isHome ? "app app-home" : "app app-results"}>
       <AppHeader
         isHome={isHome}
+        settingsButtonRef={settingsButtonRef}
+        onOpenSettings={() => {
+          overlayReturnFocusRef.current = activeElement();
+          setShowPreferences(true);
+        }}
         onToggleStatus={() => setShowSettings((value) => !value)}
         onSignOut={logout}
       />
@@ -137,6 +172,8 @@ export function AuthenticatedApp({
             query={query}
             tagged={search.filtersFor(view).tags.length > 0}
             privacyTagCount={privacyTagCount}
+            navigationMode={preferences.navigationMode}
+            showTrashControls={preferences.showTrashControls}
             onPreview={openPreview}
             onPrepareTrash={prepareTrash}
           />
@@ -167,17 +204,47 @@ export function AuthenticatedApp({
           selection.setSelectionNotice(null);
         }}
       />
+      {showPreferences && (
+        <SearchSettingsDialog
+          returnFocusTarget={overlayReturnFocusRef.current}
+          fallbackFocusTarget={settingsButtonRef.current}
+          navigationMode={preferences.navigationMode}
+          pageSize={search.pageSize}
+          showTrashControls={preferences.showTrashControls}
+          onClose={() => setShowPreferences(false)}
+          onNavigationMode={(navigationMode) => {
+            updatePreferences({ navigationMode });
+            if (query.trim()) search.launchSearch(view);
+          }}
+          onPageSize={changePageSize}
+          onShowTrashControls={(showTrashControls) => {
+            updatePreferences({ showTrashControls });
+            if (!showTrashControls) {
+              selection.clearSelection();
+              selection.setSelectionNotice(null);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
 
 interface AppHeaderProps {
   isHome: boolean;
+  settingsButtonRef: RefObject<HTMLButtonElement | null>;
+  onOpenSettings: () => void;
   onToggleStatus: () => void;
   onSignOut: () => void;
 }
 
-function AppHeader({ isHome, onToggleStatus, onSignOut }: AppHeaderProps) {
+function AppHeader({
+  isHome,
+  settingsButtonRef,
+  onOpenSettings,
+  onToggleStatus,
+  onSignOut,
+}: AppHeaderProps) {
   return (
     <header className="top-links">
       {!isHome && (
@@ -185,6 +252,14 @@ function AppHeader({ isHome, onToggleStatus, onSignOut }: AppHeaderProps) {
           search<span>.arpa</span>
         </a>
       )}
+      <button
+        ref={settingsButtonRef}
+        className="quiet-button"
+        onClick={onOpenSettings}
+        type="button"
+      >
+        Settings
+      </button>
       <button className="quiet-button" onClick={onToggleStatus} type="button">
         Status
       </button>

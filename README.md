@@ -5,6 +5,8 @@ It includes an authenticated minimal homepage, lexical results, MIME and tag
 facets, image gallery, bounded previews, downloads, cursor pagination, and an
 opt-in two-step Trash workflow for explicitly mapped files on the verified
 sist2 contract. Image content search uses a locally configured CLIP encoder.
+The Settings dialog stores navigation, page size, and file-selection visibility
+preferences in the browser's local storage.
 The tested upstream contracts are sist2 `4.1.2` and `4.2.1` with SQLite; see
 [the recorded contract](docs/upstream-contract.md).
 

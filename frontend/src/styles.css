@@ -495,33 +495,6 @@ select:focus-visible {
 .results-toolbar .result-count {
   margin: 0;
 }
-.results-preferences {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 14px;
-}
-.results-preferences label {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.results-preferences select {
-  min-height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0 28px 0 10px;
-  background: #fff;
-  color: #3c4043;
-  font-size: 13px;
-  cursor: pointer;
-}
-.results-preferences select:hover {
-  border-color: #aeb8c5;
-}
 .pagination {
   display: flex;
   align-items: center;
@@ -792,6 +765,41 @@ footer {
 .trash-dialog {
   max-width: 720px;
 }
+.settings-dialog {
+  max-width: 480px;
+}
+.settings-options {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+}
+.settings-options > label:not(.settings-checkbox) {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.settings-options select {
+  min-height: 38px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 10px;
+  background: #fff;
+  color: #3c4043;
+  font: inherit;
+}
+.settings-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #3c4043;
+  font-size: 13px;
+}
+.settings-checkbox input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--blue);
+}
 .trash-review-list {
   overflow: auto;
   padding: 4px 20px;
@@ -901,12 +909,6 @@ footer {
   .results-toolbar {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .results-preferences {
-    width: 100%;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px;
   }
   .pagination {
     gap: 3px;

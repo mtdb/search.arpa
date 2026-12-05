@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { NavigationMode } from "./search-preferences";
 import {
   buildResultMessages,
   formatImageMetadata,
@@ -30,10 +31,8 @@ interface SearchResultsProps {
   cursor: string | null;
   page: number;
   pageSize: number;
-  mode: "pages" | "infinite";
+  mode: NavigationMode;
   onPage: (page: number) => void;
-  onPageSize: (size: number) => void;
-  onMode: (mode: "pages" | "infinite") => void;
   onPreview: (item: SearchItem) => void;
   onToggle: (item: SearchItem, checked: boolean, shiftKey?: boolean) => void;
   onSelectPage: () => void;
@@ -63,11 +62,7 @@ export function SearchResults(props: SearchResultsProps) {
             total={props.total}
             tagged={props.tagged}
             sort={props.sort}
-            mode={props.mode}
-            pageSize={props.pageSize}
             onSort={props.onSort}
-            onMode={props.onMode}
-            onPageSize={props.onPageSize}
           />
           {props.trashEnabled && (
             <PageSelection
@@ -100,14 +95,14 @@ export function SearchResults(props: SearchResultsProps) {
               onPage={props.onPage}
             />
           )}
-          {props.mode === "infinite" && props.cursor && (
+          {props.mode === "load-more" && props.cursor && (
             <button
               className="secondary-button next-page"
               disabled={props.loading}
               onClick={props.onMore}
               type="button"
             >
-              More results
+              Load more
             </button>
           )}
         </section>
@@ -120,20 +115,12 @@ function ResultsToolbar({
   total,
   tagged,
   sort,
-  mode,
-  pageSize,
   onSort,
-  onMode,
-  onPageSize,
 }: {
   total: number | null;
   tagged: boolean;
   sort: SearchSort;
-  mode: "pages" | "infinite";
-  pageSize: number;
   onSort: (value: SearchSort) => void;
-  onMode: (mode: "pages" | "infinite") => void;
-  onPageSize: (size: number) => void;
 }) {
   const count = resultCountLabel(total, tagged);
   return (
@@ -145,55 +132,6 @@ function ResultsToolbar({
         ))}
       </p>
       <SortControl value={sort} onChange={onSort} />
-      <ResultsPreferences
-        mode={mode}
-        pageSize={pageSize}
-        onMode={onMode}
-        onPageSize={onPageSize}
-      />
-    </div>
-  );
-}
-
-function ResultsPreferences({
-  mode,
-  pageSize,
-  onMode,
-  onPageSize,
-}: {
-  mode: "pages" | "infinite";
-  pageSize: number;
-  onMode: (mode: "pages" | "infinite") => void;
-  onPageSize: (size: number) => void;
-}) {
-  return (
-    <div className="results-preferences">
-      <label>
-        Navigation{" "}
-        <select
-          aria-label="Navigation"
-          value={mode}
-          onChange={(event) =>
-            onMode(event.currentTarget.value as "pages" | "infinite")
-          }
-        >
-          <option value="pages">Pages</option>
-          <option value="infinite">Infinite scroll</option>
-        </select>
-      </label>
-      <label>
-        Results per page{" "}
-        <select
-          aria-label="Results per page"
-          value={pageSize}
-          onChange={(event) => onPageSize(Number(event.currentTarget.value))}
-        >
-          <option value={10}>10</option>
-          <option value={25}>25</option>
-          <option value={30}>30</option>
-          <option value={50}>50</option>
-        </select>
-      </label>
     </div>
   );
 }

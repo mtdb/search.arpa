@@ -9,6 +9,7 @@ import {
   applySearchPageData,
   applySearchPreparationFailure,
 } from "./search-page-state";
+import { readSearchPreferences } from "./search-preferences";
 import { prepareSearch } from "./search-preparation";
 import { isVisualSearchMode } from "./search-url";
 import type {
@@ -89,7 +90,9 @@ export function useSearchRequests({
   const [total, setTotal] = useState<number | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(30);
+  const [pageSize, setPageSize] = useState(
+    () => readSearchPreferences().pageSize,
+  );
   const cursorsRef = useRef<(string | null)[]>([null]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

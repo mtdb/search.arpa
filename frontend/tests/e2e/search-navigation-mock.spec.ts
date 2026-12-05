@@ -1,5 +1,95 @@
 import { expect, test } from "@playwright/test";
 
+test("settings persist and migrate the saved navigation preference", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("search-navigation", "infinite");
+  });
+  await installDelayedSearch(page);
+  await signIn(page);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect(page.getByLabel("Navigation")).toHaveValue("load-more");
+  await page.getByLabel("Results per page").selectOption("50");
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        JSON.parse(localStorage.getItem("search-preferences") ?? "{}"),
+      ),
+    )
+    .toMatchObject({
+      navigationMode: "load-more",
+      pageSize: 50,
+      showTrashControls: true,
+    });
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Settings" })).toBeFocused();
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByLabel("Navigation")).toHaveValue("load-more");
+  await expect(page.getByLabel("Results per page")).toHaveValue("50");
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.getByLabel("Search local files").fill("synthetic");
+  await page.getByLabel("Search local files").press("Enter");
+  await expect(
+    page.getByRole("button", { name: "synthetic-result.txt" }),
+  ).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as Window & { __searchPageSizes?: number[] })
+            .__searchPageSizes,
+      ),
+    )
+    .toContain(50);
+});
+
+test("hiding file selection clears and hides all Trash controls", async ({
+  page,
+}) => {
+  await installDelayedSearch(page, [], true, false, [], true);
+  await signIn(page);
+  await page.getByLabel("Search local files").fill("synthetic");
+  await page.getByLabel("Search local files").press("Enter");
+  await page
+    .getByRole("checkbox", { name: "Select synthetic-result.txt" })
+    .check();
+  await expect(
+    page.getByRole("button", { name: "Send to Trash" }),
+  ).toBeVisible();
+  await expect(page.getByText(/1 selected ·/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByLabel("Show file selection and Trash controls").uncheck();
+  await expect(
+    page.getByRole("checkbox", { name: "Select synthetic-result.txt" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send to Trash" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText(/1 selected ·/)).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        JSON.parse(localStorage.getItem("search-preferences") ?? "{}"),
+      ),
+    )
+    .toMatchObject({ showTrashControls: false });
+
+  await page.getByLabel("Show file selection and Trash controls").check();
+  await expect(
+    page.getByRole("checkbox", { name: "Select synthetic-result.txt" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "Select synthetic-result.txt" }),
+  ).not.toBeChecked();
+});
+
 test("late search responses cannot replace the latest query", async ({
   page,
 }) => {
@@ -322,8 +412,12 @@ async function installDelayedSearch(
   lexicalSearch = true,
   visualSearch = false,
   mimeTypes: { mime_type: string; count: number }[] = [],
+  trashAvailable = false,
 ) {
-  await page.addInitScript(() => {
+  await page.addInitScript((isTrashAvailable) => {
+    Object.defineProperty(window, "__searchPageSizes", {
+      value: [] as number[],
+    });
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async (input, init) => {
       const url = new URL(
@@ -338,7 +432,14 @@ async function installDelayedSearch(
 
       const payload = JSON.parse(String(init?.body ?? "{}")) as {
         query?: string;
+        page_size?: number;
       };
+      const searchPageSizes = (
+        window as Window & {
+          __searchPageSizes?: number[];
+        }
+      ).__searchPageSizes;
+      searchPageSizes?.push(payload.page_size ?? -1);
       await new Promise((resolve) =>
         window.setTimeout(resolve, payload.query === "first" ? 500 : 20),
       );
@@ -359,7 +460,11 @@ async function installDelayedSearch(
               thumbnail_available: false,
               archive_member: false,
               thumbnail_url: null,
-              actions: { preview: true, download: true, trash: false },
+              actions: {
+                preview: true,
+                download: true,
+                trash: isTrashAvailable,
+              },
             },
           ],
           next_cursor: null,
@@ -372,7 +477,7 @@ async function installDelayedSearch(
         },
       );
     };
-  });
+  }, trashAvailable);
 
   let authenticated = false;
   await page.route("**/api/**", async (route) => {
@@ -403,7 +508,7 @@ async function installDelayedSearch(
             thumbnail_preview: true,
             text_preview: true,
             visual_search: visualSearch,
-            trash: false,
+            trash: trashAvailable,
             reconcile: false,
             refresh: false,
             reason: lexicalSearch

@@ -221,7 +221,7 @@ function TrashDialog({
   );
 }
 
-function useDialogFocus(
+export function useDialogFocus(
   onClose: () => void,
   returnFocusTarget: HTMLElement | null,
   fallbackFocusTarget: HTMLElement | null,

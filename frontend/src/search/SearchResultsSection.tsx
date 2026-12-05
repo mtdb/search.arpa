@@ -1,10 +1,9 @@
-import { useState } from "react";
 import { SearchResults } from "./SearchResults";
+import type { NavigationMode } from "./search-preferences";
 import type { SearchItem } from "./types";
 import type { useSelection, useTrashActions } from "./useFileActions";
 import type { SearchView, useSearchController } from "./useSearchController";
 
-type NavigationMode = "pages" | "infinite";
 type SearchState = ReturnType<typeof useSearchController>;
 type SelectionState = ReturnType<typeof useSelection>;
 type TrashState = ReturnType<typeof useTrashActions>;
@@ -18,22 +17,13 @@ interface SearchResultsSectionProps {
   query: string;
   tagged: boolean;
   privacyTagCount: number;
+  navigationMode: NavigationMode;
+  showTrashControls: boolean;
   onPreview: (item: SearchItem) => void;
   onPrepareTrash: () => void;
 }
 
-const NAVIGATION_STORAGE_KEY = "search-navigation";
-
-function initialNavigationMode(): NavigationMode {
-  return localStorage.getItem(NAVIGATION_STORAGE_KEY) === "infinite"
-    ? "infinite"
-    : "pages";
-}
-
-/**
- * Renders the results panel and owns its paging controls: navigation mode,
- * page size and page jumps all funnel through the controller's performSearch.
- */
+/** Renders result paging controls through the controller's search request. */
 export function SearchResultsSection({
   items,
   search,
@@ -43,12 +33,12 @@ export function SearchResultsSection({
   query,
   tagged,
   privacyTagCount,
+  navigationMode,
+  showTrashControls,
   onPreview,
   onPrepareTrash,
 }: SearchResultsSectionProps) {
-  const [mode, setMode] = useState<NavigationMode>(initialNavigationMode);
-
-  const runSearch = (targetPage: number, pageSize?: number, append = false) => {
+  const runSearch = (targetPage: number, append = false) => {
     void search.performSearch(
       query,
       view,
@@ -57,7 +47,6 @@ export function SearchResultsSection({
       undefined,
       search.selectedSort,
       targetPage,
-      pageSize,
     );
   };
 
@@ -75,21 +64,14 @@ export function SearchResultsSection({
       query={query}
       privacyTagCount={privacyTagCount}
       selectedTags={search.selectedTags}
-      trashEnabled={search.capabilities?.features.trash ?? false}
+      trashEnabled={
+        showTrashControls && (search.capabilities?.features.trash ?? false)
+      }
       trashBusy={trash.trashBusy}
       cursor={search.cursor}
       page={search.page}
       pageSize={search.pageSize}
-      mode={mode}
-      onMode={(value) => {
-        setMode(value);
-        localStorage.setItem(NAVIGATION_STORAGE_KEY, value);
-        search.launchSearch(view);
-      }}
-      onPageSize={(size) => {
-        search.setPageSize(size);
-        runSearch(1, size);
-      }}
+      mode={navigationMode}
       onPage={(page) => runSearch(page)}
       onPreview={onPreview}
       onToggle={selection.toggleSelection}
@@ -97,7 +79,7 @@ export function SearchResultsSection({
       onClearSelection={selection.clearSelection}
       onPrepareTrash={onPrepareTrash}
       onSort={(value) => search.launchSearch(view, value)}
-      onMore={() => runSearch(search.page + 1, undefined, true)}
+      onMore={() => runSearch(search.page + 1, true)}
     />
   );
 }
