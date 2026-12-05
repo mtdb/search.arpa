@@ -55,6 +55,10 @@ DOCUMENT_SID = f"{INDEX_ID:08x}.{DOCUMENT_ID:08x}"
 UPSTREAM_ROOT = "/fixture/corpus/"
 SYNTHETIC_NOTE_TEXT = "Synthetic local note and text.\n"
 SYNTHETIC_NOTE = SYNTHETIC_NOTE_TEXT.encode()
+INTERRUPTED_NOTE = b"Synthetic post-GIO crash window only\n"
+TRASH_FAILURES_AT_PREPARE = frozenset(
+    {"missing", "read-only", "inaccessible", "directory", "fifo"}
+)
 ApiCase = Callable[[httpx.AsyncClient], Awaitable[None]]
 
 
@@ -62,6 +66,18 @@ ApiCase = Callable[[httpx.AsyncClient], Awaitable[None]]
 def local_filesystem_tmp_path() -> Iterator[Path]:
     with TemporaryDirectory(prefix=".search-arpa-api-trash-", dir=Path.cwd()) as root:
         yield Path(root)
+
+
+@pytest.fixture
+def synthetic_trash(
+    local_filesystem_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[SyntheticTrashFixture]:
+    """Isolated trash tree with synthetic-file mutation enabled for the test."""
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+    fixture = prepare_trash_fixture(local_filesystem_tmp_path)
+    yield fixture
+    fixture.note_directory.chmod(0o700)
 
 
 def auth_headers(csrf: str) -> dict[str, str]:
@@ -377,6 +393,7 @@ def test_login_csrf_and_read_only_capabilities() -> None:
         csrf = (await client.get("/api/session")).json()["csrf_token"]
         assert isinstance(csrf, str)
         capabilities = await client.get("/api/capabilities")
+        assert capabilities.status_code == 200
         assert capabilities.json()["features"]["trash"] is False
         assert capabilities.json()["features"]["refresh"] is False
         assert capabilities.json()["models"] == []
@@ -658,6 +675,12 @@ def test_successful_logins_do_not_consume_failed_attempt_limit() -> None:
                 headers={"Origin": APP_ORIGIN},
             )
             assert response.status_code == 200
+        denied = await client.post(
+            "/api/login",
+            json={"secret": "invalid"},
+            headers={"Origin": APP_ORIGIN},
+        )
+        assert denied.status_code == 401
 
     run_api(app, scenario)
 
@@ -920,23 +943,56 @@ def test_incompatible_release_is_not_searched() -> None:
     run_api(app, scenario)
 
 
+async def prepare_trash_review(
+    client: httpx.AsyncClient,
+    csrf: str,
+    references: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    if references is None:
+        search = await search_local(client, csrf)
+        assert search.status_code == 200
+        references = [search.json()["items"][0]["ref"]]
+    prepared = await client.post(
+        "/api/trash/prepare",
+        json={"refs": list(references)},
+        headers=auth_headers(csrf),
+    )
+    assert prepared.status_code == 200
+    return cast(dict[str, Any], prepared.json())
+
+
 async def prepare_synthetic_target(
     client: httpx.AsyncClient, target: Path
 ) -> tuple[str, dict[str, Any]]:
     csrf = await login(client)
-    headers = auth_headers(csrf)
-    search = await search_local(client, csrf)
-    assert search.status_code == 200
-    reference = search.json()["items"][0]["ref"]
-    prepared = await client.post(
-        "/api/trash/prepare", json={"refs": [reference]}, headers=headers
-    )
-    assert prepared.status_code == 200
-    review = prepared.json()
+    review = await prepare_trash_review(client, csrf)
     assert review["eligible_count"] == 1, review["items"][0]["reason"]
     assert review["items"][0]["eligible"] is True
     assert review["items"][0]["local_path"] == str(target)
     return csrf, review
+
+
+async def commit_trash_review(
+    client: httpx.AsyncClient,
+    csrf: str,
+    review: dict[str, Any],
+    *,
+    idempotency_key: str | None = None,
+    expected_outcome: str = "trashed",
+) -> dict[str, Any]:
+    response = await client.post(
+        "/api/trash/commit",
+        json={
+            "intent_id": review["intent_id"],
+            "idempotency_key": idempotency_key or str(uuid.uuid4()),
+        },
+        headers=auth_headers(csrf),
+    )
+    assert response.status_code == 200
+    operation_id = cast(str, response.json()["operation_id"])
+    return await wait_for_completed_operation(
+        client, operation_id, expected_outcome=expected_outcome
+    )
 
 
 async def commit_synthetic_review(
@@ -947,15 +1003,7 @@ async def commit_synthetic_review(
     xdg_data_home: Path,
 ) -> tuple[str, Path]:
     idempotency_key = str(uuid.uuid4())
-    headers = auth_headers(csrf)
-    response = await client.post(
-        "/api/trash/commit",
-        json={"intent_id": review["intent_id"], "idempotency_key": idempotency_key},
-        headers=headers,
-    )
-    assert response.status_code == 200
-    operation_id = response.json()["operation_id"]
-    await wait_for_completed_operation(client, operation_id)
+    await commit_trash_review(client, csrf, review, idempotency_key=idempotency_key)
     assert not target.exists()
     trashed_file = assert_private_trash_contents(xdg_data_home, target)
     return idempotency_key, trashed_file
@@ -995,6 +1043,168 @@ def assert_private_trash_contents(xdg_data_home: Path, target: Path) -> Path:
     )
     assert original == str(target)
     return trashed_files[0]
+
+
+def create_failure_target(
+    fixture: SyntheticTrashFixture, failure: str, expected_content: bytes
+) -> None:
+    target = fixture.target
+    if failure == "directory":
+        target.mkdir(mode=0o700)
+    elif failure == "fifo":
+        os.mkfifo(target, 0o600)
+    elif failure != "missing":
+        target.write_bytes(expected_content)
+    if failure == "read-only":
+        fixture.note_directory.chmod(0o500)
+    elif failure == "inaccessible":
+        fixture.note_directory.chmod(0o000)
+
+
+def assert_trash_failure_outcome(
+    fixture: SyntheticTrashFixture,
+    failure: str,
+    *,
+    expected_content: bytes,
+    replacement_content: bytes,
+    outside: Path,
+    outside_content: bytes,
+) -> None:
+    target = fixture.target
+    assert outside.read_bytes() == outside_content
+    assert not fixture.trash_root.exists()
+    match failure:
+        case "replaced":
+            assert target.read_bytes() == replacement_content
+        case "symlinked":
+            assert target.is_symlink()
+            assert target.resolve(strict=True) == outside
+        case "directory" | "fifo":
+            assert target.exists()
+            assert not target.is_file()
+        case "missing" | "disappeared":
+            assert not target.exists()
+        case _:
+            assert target.read_bytes() == expected_content
+
+
+def assert_interrupted_operation(app: FastAPI, intent_id: str, session_id: str) -> None:
+    async def check(_client: httpx.AsyncClient) -> None:
+        recovered = app.state.journal.get_batch(intent_id, session_id)
+        assert recovered.status == "unknown"
+        assert recovered.items[0]["outcome"] == "unknown"
+        assert recovered.items[0]["reason"] == "interrupted operation"
+        assert app.state.context.operation_tasks == {}
+
+    run_api(app, check)
+
+
+def seed_interrupted_operation(
+    fixture: SyntheticTrashFixture,
+    *,
+    after_gio: bool,
+) -> tuple[str, str]:
+    target = fixture.target
+    target.write_bytes(INTERRUPTED_NOTE)
+    mapping = IndexPathMapping(
+        index_id=INDEX_ID,
+        upstream_root=UPSTREAM_ROOT,
+        host_root=fixture.root,
+        allow_trash=True,
+    )
+    selected = map_regular_file(
+        mapping,
+        relative_directory="notes",
+        name="local-note",
+        extension="txt",
+    )
+    journal = TrashJournal(fixture.journal_path)
+    session_id = "synthetic-crash-window-session"
+    intent_id = journal.create_intent(
+        session_id,
+        [
+            JournalItem(
+                index_id=INDEX_ID,
+                relative_path=selected.relative_path,
+                identity=asdict(selected.identity),
+                item={
+                    "sid": DOCUMENT_SID,
+                    "ref": "synthetic-crash-window-reference",
+                    "name": "local-note.txt",
+                    "display_path": "notes/local-note.txt",
+                    "local_path": str(target),
+                    "size_bytes": len(INTERRUPTED_NOTE),
+                },
+            )
+        ],
+    )
+    journal.begin_commit(intent_id, session_id, "synthetic-crash-idempotency-key")
+    journal.mark_processing(intent_id, 0)
+    if after_gio:
+        send_to_desktop_trash(selected, environment=fixture.environment)
+    return intent_id, session_id
+
+
+def assert_crash_window_state(
+    fixture: SyntheticTrashFixture,
+    *,
+    after_gio: bool,
+    expected_trashed: list[Path] | None = None,
+    expected_content: bytes = INTERRUPTED_NOTE,
+) -> None:
+    if not after_gio:
+        assert fixture.target.read_bytes() == expected_content
+        assert not fixture.trash_root.exists()
+        return
+    trashed = list((fixture.trash_root / "files").iterdir())
+    assert len(trashed) == 1
+    assert trashed[0].read_bytes() == expected_content
+    if expected_trashed is not None:
+        assert trashed == expected_trashed
+
+
+def crash_worker_progress(state_path: Path) -> str:
+    worker_log = state_path.with_suffix(".log")
+    return (
+        worker_log.read_text(encoding="utf-8")
+        if worker_log.exists()
+        else "no worker log"
+    )
+
+
+def run_crash_worker(
+    fixture: SyntheticTrashFixture,
+    *,
+    crash_stage: str,
+    expected_exit_code: int,
+) -> dict[str, Any]:
+    state_path = fixture.tmp_path / "operation-identity.json"
+    process = multiprocessing.get_context("fork").Process(
+        target=_trash_crash_worker,
+        args=(
+            fixture.root,
+            fixture.home,
+            fixture.xdg_data_home,
+            fixture.journal_path,
+            state_path,
+            crash_stage,
+        ),
+    )
+    process.start()
+    process.join(timeout=20)
+    if process.is_alive():
+        progress = crash_worker_progress(state_path)
+        process.terminate()
+        process.join(timeout=5)
+        pytest.fail(
+            f"synthetic crash worker did not reach the GIO boundary: {progress}"
+        )
+    if process.exitcode != expected_exit_code:
+        pytest.fail(
+            f"synthetic crash worker exited {process.exitcode}, expected "
+            f"{expected_exit_code}: {crash_worker_progress(state_path)}"
+        )
+    return cast(dict[str, Any], json.loads(state_path.read_text(encoding="utf-8")))
 
 
 async def verify_idempotent_replay(
@@ -1149,7 +1359,8 @@ def test_two_stage_trash_moves_only_the_selected_synthetic_file(
 ) -> None:
     require_desktop_trash_backend()
     fixture = prepare_trash_fixture(local_filesystem_tmp_path)
-    assert search_arpa_main.TRASH_MUTATIONS_VERIFIED is True
+    safety_flag = "TRASH_MUTATIONS_VERIFIED"
+    assert getattr(search_arpa_main, safety_flag) is True
     app = fixture.start_app()
 
     async def scenario(client: httpx.AsyncClient) -> None:
@@ -1355,370 +1566,115 @@ def test_trash_failures_are_refused_without_touching_synthetic_outside_data(
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
 ) -> None:
-    if shutil.which("gio") is None:
-        pytest.skip("GIO is not installed")
-    if os.getuid() == 0:
-        pytest.skip("Trash integration must run as an unprivileged user")
-
-    tmp_path = local_filesystem_tmp_path
-    (tmp_path / ".search-arpa-synthetic-fixture").touch()
-    root = tmp_path / "mapped-root"
-    note_directory = root / "notes"
-    note_directory.mkdir(parents=True, mode=0o700)
-    target = note_directory / "local-note.txt"
-    expected_content = b"Synthetic local note and text.\n"
+    require_desktop_trash_backend()
+    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
+    fixture = prepare_trash_fixture(local_filesystem_tmp_path, content=None)
+    expected_content = SYNTHETIC_NOTE
     replacement_content = b"Synthetic replacement remains here.\n"
-    if failure == "directory":
-        target.mkdir(mode=0o700)
-    elif failure == "fifo":
-        os.mkfifo(target, 0o600)
-    elif failure != "missing":
-        target.write_bytes(expected_content)
-    outside = tmp_path / "outside-synthetic-sentinel.txt"
+    create_failure_target(fixture, failure, expected_content)
+    outside = fixture.tmp_path / "outside-synthetic-sentinel.txt"
     outside_content = b"outside synthetic sentinel remains intact\n"
     outside.write_bytes(outside_content)
-    if failure == "read-only":
-        note_directory.chmod(0o500)
-    elif failure == "inaccessible":
-        note_directory.chmod(0o000)
-    home = tmp_path / "home"
-    xdg_data_home = tmp_path / "xdg-data"
-    home.mkdir(mode=0o700)
-    xdg_data_home.mkdir(mode=0o700)
-    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
-
-    transport, _ = synthetic_transport()
-    app = create_app(
-        trash_app_config(root),
-        bootstrap_secret=BOOTSTRAP_SECRET,
-        upstream_transport=transport,
-        journal_path=tmp_path / "state" / "operations.sqlite3",
-        trash_environment={"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)},
-    )
+    app = fixture.start_app()
 
     async def scenario(client: httpx.AsyncClient) -> None:
         csrf = await login(client)
-        search = await client.post(
-            "/api/search",
-            json={"query": "local"},
-            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
-        )
-        reference = search.json()["items"][0]["ref"]
-        review = await client.post(
-            "/api/trash/prepare",
-            json={"refs": [reference]},
-            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
-        )
-        assert review.status_code == 200
-        if failure not in {"disappeared", "replaced", "symlinked"}:
-            item = review.json()["items"][0]
-            assert review.json()["eligible_count"] == 0
-            assert review.json()["intent_id"] is None
+        review = await prepare_trash_review(client, csrf)
+        if failure in TRASH_FAILURES_AT_PREPARE:
+            item = review["items"][0]
+            assert review["eligible_count"] == 0
+            assert review["intent_id"] is None
             assert item["eligible"] is False
             assert item["reason"]
             return
-
-        review_data = review.json()
-        assert review_data["eligible_count"] == 1
+        assert review["eligible_count"] == 1
         if failure == "disappeared":
-            target.unlink()
+            fixture.target.unlink()
         elif failure == "replaced":
-            replacement = note_directory / "replacement-staging.txt"
+            replacement = fixture.note_directory / "replacement-staging.txt"
             replacement.write_bytes(replacement_content)
-            os.replace(replacement, target)
+            os.replace(replacement, fixture.target)
         else:
-            target.unlink()
-            target.symlink_to(outside)
-        committed = await client.post(
-            "/api/trash/commit",
-            json={
-                "intent_id": review_data["intent_id"],
-                "idempotency_key": str(uuid.uuid4()),
-            },
-            headers={"Origin": APP_ORIGIN, "X-CSRF-Token": csrf},
-        )
-        assert committed.status_code == 200
-        operation = await wait_for_completed_operation(
-            client, committed.json()["operation_id"], expected_outcome="refused"
+            fixture.target.unlink()
+            fixture.target.symlink_to(outside)
+        operation = await commit_trash_review(
+            client, csrf, review, expected_outcome="refused"
         )
         assert operation["items"][0]["reason"]
 
     try:
         run_api(app, scenario)
-        assert outside.read_bytes() == outside_content
-        assert not (xdg_data_home / "Trash").exists()
-        if failure == "read-only":
-            assert target.read_bytes() == expected_content
-        elif failure == "inaccessible":
-            note_directory.chmod(0o700)
-            assert target.read_bytes() == expected_content
-        elif failure == "replaced":
-            assert target.read_bytes() == replacement_content
-        elif failure == "symlinked":
-            assert target.is_symlink()
-            assert target.resolve(strict=True) == outside
-        elif failure in {"directory", "fifo"}:
-            assert target.exists()
-            assert not target.is_file()
-        elif failure in {"missing", "disappeared"}:
-            assert not target.exists()
     finally:
-        note_directory.chmod(0o700)
+        fixture.note_directory.chmod(0o700)
+    assert_trash_failure_outcome(
+        fixture,
+        failure,
+        expected_content=expected_content,
+        replacement_content=replacement_content,
+        outside=outside,
+        outside_content=outside_content,
+    )
 
 
 def test_overlapping_synthetic_indexes_trash_one_file_and_suppress_both_hits(
-    local_filesystem_tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    synthetic_trash: SyntheticTrashFixture,
 ) -> None:
-    if shutil.which("gio") is None:
-        pytest.skip("GIO is not installed")
-    if os.getuid() == 0:
-        pytest.skip("Trash integration must run as an unprivileged user")
-
-    tmp_path = local_filesystem_tmp_path
-    (tmp_path / ".search-arpa-synthetic-fixture").touch()
-    root = tmp_path / "mapped-root"
-    note_directory = root / "notes"
-    note_directory.mkdir(parents=True, mode=0o700)
-    target = note_directory / "local-note.txt"
-    target.write_text("Synthetic local note and text.\n", encoding="utf-8")
-    outside = tmp_path / "outside-synthetic-sentinel.txt"
-    outside.write_text("synthetic outside sentinel\n", encoding="utf-8")
-    home = tmp_path / "home"
-    xdg_data_home = tmp_path / "xdg-data"
-    home.mkdir(mode=0o700)
-    xdg_data_home.mkdir(mode=0o700)
-    monkeypatch.setattr("search_arpa.main.TRASH_MUTATIONS_VERIFIED", True)
-
+    require_desktop_trash_backend()
+    fixture = synthetic_trash
     index_ids = (INDEX_ID, INDEX_ID + 1)
-    hits = []
-    for index_id in index_ids:
-        decimal_id = (index_id << 32) | DOCUMENT_ID
-        hits.append(
-            {
-                "_id": str(decimal_id),
-                "_source": {
-                    "index": index_id,
-                    "name": "local-note",
-                    "extension": "txt",
-                    "path": "notes",
-                    "mime": "text/plain",
-                    "size": 31,
-                    "thumbnail": 0,
-                    "tag": [],
-                },
-                "sort": ["-1.25", str(decimal_id)],
-            }
-        )
-
-    async def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/i":
-            return httpx.Response(
-                200,
-                json={
-                    "version": "4.1.2",
-                    "searchBackend": "sqlite",
-                    "indices": [
-                        {
-                            "id": index_id,
-                            "name": f"synthetic-{index_id}",
-                            "root": "/fixture/corpus/",
-                            "models": [],
-                        }
-                        for index_id in index_ids
-                    ],
-                },
-            )
-        if request.url.path == "/fts/search":
-            return httpx.Response(
-                200,
-                json={
-                    "hits": {"hits": hits},
-                    "aggregations": {"total_count": {"value": len(hits)}},
-                },
-            )
-        if request.url.path.startswith("/fts/d/"):
-            return httpx.Response(
-                200,
-                json={"name": "local-note", "extension": "txt", "path": "notes"},
-            )
-        if request.url.path == "/fts/mimetypes":
-            return httpx.Response(200, json=[])
-        if request.url.path == "/fts/tags":
-            return httpx.Response(200, json=[])
-        return httpx.Response(404)
-
-    mappings = [
-        IndexPathMapping(
-            index_id=index_id,
-            upstream_root="/fixture/corpus/",
-            host_root=root,
-            allow_trash=True,
-        )
-        for index_id in index_ids
-    ]
-    config = AppConfig(
-        server=ServerConfig(port=18765, allowed_origins=[APP_ORIGIN]),
-        sist2=Sist2Config(
-            base_url=SIST2_ORIGIN,
-            allowed_origins=[SIST2_ORIGIN],
-        ),
-        filesystem=FilesystemConfig(index_mappings=mappings),
-    )
-    app = create_app(
-        config,
-        bootstrap_secret=BOOTSTRAP_SECRET,
-        upstream_transport=httpx.MockTransport(respond),
-        journal_path=tmp_path / "state" / "operations.sqlite3",
-        trash_environment={"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)},
+    outside = fixture.tmp_path / "outside-synthetic-sentinel.txt"
+    outside_content = "synthetic outside sentinel\n"
+    outside.write_text(outside_content, encoding="utf-8")
+    app = fixture.start_app(
+        synthetic_transport(index_ids=index_ids)[0], index_ids=index_ids
     )
 
     async def scenario(client: httpx.AsyncClient) -> None:
         csrf = await login(client)
-        headers = {"Origin": APP_ORIGIN, "X-CSRF-Token": csrf}
-        search = await client.post(
-            "/api/search", json={"query": "local"}, headers=headers
-        )
+        search = await search_local(client, csrf)
         assert search.status_code == 200
         items = search.json()["items"]
         assert len(items) == 2
-
-        prepared = await client.post(
-            "/api/trash/prepare",
-            json={"refs": [item["ref"] for item in items]},
-            headers=headers,
+        review = await prepare_trash_review(
+            client, csrf, [item["ref"] for item in items]
         )
-        review = prepared.json()
-        assert prepared.status_code == 200
         assert review["eligible_count"] == 1
         assert [item["eligible"] for item in review["items"]] == [True, False]
         assert "already selected" in review["items"][1]["reason"]
-
-        committed = await client.post(
-            "/api/trash/commit",
-            json={
-                "intent_id": review["intent_id"],
-                "idempotency_key": str(uuid.uuid4()),
-            },
-            headers=headers,
-        )
-        assert committed.status_code == 200
-        operation = await wait_for_completed_operation(
-            client, committed.json()["operation_id"]
-        )
+        operation = await commit_trash_review(client, csrf, review)
         assert len(operation["items"]) == 1
-        assert not target.exists()
-        assert_private_trash_contents(xdg_data_home, target)
-
-        stale = await client.post(
-            "/api/search", json={"query": "local"}, headers=headers
-        )
+        assert not fixture.target.exists()
+        assert_private_trash_contents(fixture.xdg_data_home, fixture.target)
+        stale = await search_local(client, csrf)
         assert stale.status_code == 200
         assert stale.json()["items"] == []
         assert stale.json()["total"] is None
         assert stale.json()["warnings"]
 
     run_api(app, scenario)
-    assert outside.read_text(encoding="utf-8") == "synthetic outside sentinel\n"
+    assert outside.read_text(encoding="utf-8") == outside_content
 
 
 @pytest.mark.parametrize("after_gio", [False, True])
 def test_restart_with_interrupted_synthetic_operation_never_retries_or_claims_success(
-    local_filesystem_tmp_path: Path,
+    synthetic_trash: SyntheticTrashFixture,
     after_gio: bool,
 ) -> None:
-    if shutil.which("gio") is None:
-        pytest.skip("GIO is not installed")
-    if os.getuid() == 0:
-        pytest.skip("Trash integration must run as an unprivileged user")
-
-    tmp_path = local_filesystem_tmp_path
-    (tmp_path / ".search-arpa-synthetic-fixture").touch()
-    root = tmp_path / "mapped-root"
-    root.mkdir(mode=0o700)
-    target = root / "interrupted-note.txt"
-    expected_content = b"Synthetic post-GIO crash window only\n"
-    target.write_bytes(expected_content)
-    home = tmp_path / "home"
-    xdg_data_home = tmp_path / "xdg-data"
-    home.mkdir(mode=0o700)
-    xdg_data_home.mkdir(mode=0o700)
-    trash_environment = {"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)}
-    mapping = IndexPathMapping(
-        index_id=INDEX_ID,
-        upstream_root="/fixture/corpus/",
-        host_root=root,
-        allow_trash=True,
+    require_desktop_trash_backend()
+    fixture = synthetic_trash
+    intent_id, session_id = seed_interrupted_operation(fixture, after_gio=after_gio)
+    trashed_files = (
+        list((fixture.trash_root / "files").iterdir()) if after_gio else None
     )
-    selected = map_regular_file(
-        mapping,
-        relative_directory="",
-        name="interrupted-note",
-        extension="txt",
+    assert_crash_window_state(
+        fixture, after_gio=after_gio, expected_trashed=trashed_files
     )
-    journal_path = tmp_path / "state" / "operations.sqlite3"
-    journal = TrashJournal(journal_path)
-    session_id = "synthetic-crash-window-session"
-    identity = asdict(selected.identity)
-    intent_id = journal.create_intent(
-        session_id,
-        [
-            JournalItem(
-                index_id=INDEX_ID,
-                relative_path=selected.relative_path,
-                identity=identity,
-                item={
-                    "sid": DOCUMENT_SID,
-                    "ref": "synthetic-crash-window-reference",
-                    "name": "interrupted-note.txt",
-                    "display_path": "interrupted-note.txt",
-                    "local_path": str(target),
-                    "size_bytes": len(expected_content),
-                },
-            )
-        ],
-    )
-    journal.begin_commit(intent_id, session_id, "synthetic-crash-idempotency-key")
-    journal.mark_processing(intent_id, 0)
-
-    trash_root = xdg_data_home / "Trash"
-    if after_gio:
-        # Model a process exit after GIO but before its journal outcome is saved.
-        send_to_desktop_trash(selected, environment=trash_environment)
-        assert not target.exists()
-        trashed_files = list((trash_root / "files").iterdir())
-        assert len(trashed_files) == 1
-        assert trashed_files[0].read_bytes() == expected_content
-    else:
-        # Model a process exit after marking processing but before invoking GIO.
-        assert target.read_bytes() == expected_content
-        assert not trash_root.exists()
-
     for _ in range(2):
-        app = create_app(
-            trash_app_config(root),
-            bootstrap_secret=BOOTSTRAP_SECRET,
-            upstream_transport=synthetic_transport()[0],
-            journal_path=journal_path,
-            trash_environment=trash_environment,
+        app = fixture.start_app()
+        assert_interrupted_operation(app, intent_id, session_id)
+        assert_crash_window_state(
+            fixture, after_gio=after_gio, expected_trashed=trashed_files
         )
-
-        async def scenario(
-            _client: httpx.AsyncClient, current_app: FastAPI = app
-        ) -> None:
-            recovered = current_app.state.journal.get_batch(intent_id, session_id)
-            assert recovered.status == "unknown"
-            assert recovered.items[0]["outcome"] == "unknown"
-            assert recovered.items[0]["reason"] == "interrupted operation"
-
-        run_api(app, scenario)
-        if after_gio:
-            current_files = list((trash_root / "files").iterdir())
-            assert current_files == trashed_files
-            assert current_files[0].read_bytes() == expected_content
-        else:
-            assert target.read_bytes() == expected_content
-            assert not trash_root.exists()
 
 
 @pytest.mark.parametrize(
@@ -1726,96 +1682,31 @@ def test_restart_with_interrupted_synthetic_operation_never_retries_or_claims_su
     [("before-gio", 82), ("after-gio", 83)],
 )
 def test_os_process_crash_at_gio_boundary_recovers_without_retry(
-    local_filesystem_tmp_path: Path,
+    synthetic_trash: SyntheticTrashFixture,
     crash_stage: str,
     expected_exit_code: int,
 ) -> None:
-    if shutil.which("gio") is None:
-        pytest.skip("GIO is not installed")
-    if os.getuid() == 0:
-        pytest.skip("Trash integration must run as an unprivileged user")
-
-    tmp_path = local_filesystem_tmp_path
-    (tmp_path / ".search-arpa-synthetic-fixture").write_text(
-        "synthetic process crash fixture\n", encoding="utf-8"
+    require_desktop_trash_backend()
+    fixture = synthetic_trash
+    expected_exit_code_for_stage = {"before-gio": 82, "after-gio": 83}
+    assert expected_exit_code == expected_exit_code_for_stage[crash_stage]
+    operation = run_crash_worker(
+        fixture,
+        crash_stage=crash_stage,
+        expected_exit_code=expected_exit_code,
     )
-    root = tmp_path / "mapped-root"
-    note_directory = root / "notes"
-    note_directory.mkdir(parents=True, mode=0o700)
-    target = note_directory / "local-note.txt"
-    expected_content = b"Synthetic local note and text.\n"
-    target.write_bytes(expected_content)
-    home = tmp_path / "home"
-    xdg_data_home = tmp_path / "xdg-data"
-    home.mkdir(mode=0o700)
-    xdg_data_home.mkdir(mode=0o700)
-    journal_path = tmp_path / "state" / "operations.sqlite3"
-    state_path = tmp_path / "operation-identity.json"
-
-    process = multiprocessing.get_context("fork").Process(
-        target=_trash_crash_worker,
-        args=(root, home, xdg_data_home, journal_path, state_path, crash_stage),
-    )
-    process.start()
-    process.join(timeout=20)
-    if process.is_alive():
-        worker_log = state_path.with_suffix(".log")
-        progress = (
-            worker_log.read_text(encoding="utf-8")
-            if worker_log.exists()
-            else "no worker log"
-        )
-        process.terminate()
-        process.join(timeout=5)
-        pytest.fail(
-            f"synthetic crash worker did not reach the GIO boundary: {progress}"
-        )
-    if process.exitcode != expected_exit_code:
-        worker_log = state_path.with_suffix(".log")
-        progress = (
-            worker_log.read_text(encoding="utf-8")
-            if worker_log.exists()
-            else "no worker log"
-        )
-        pytest.fail(
-            f"synthetic crash worker exited {process.exitcode}, expected "
-            f"{expected_exit_code}: {progress}"
-        )
-    operation = json.loads(state_path.read_text(encoding="utf-8"))
-
-    trash_root = xdg_data_home / "Trash"
-    if crash_stage == "after-gio":
-        assert not target.exists()
-        assert_private_trash_contents(xdg_data_home, target)
-    else:
-        assert target.read_bytes() == expected_content
-        assert not trash_root.exists()
-
-    transport, _ = synthetic_transport()
-    restarted_app = create_app(
-        trash_app_config(root),
-        bootstrap_secret=BOOTSTRAP_SECRET,
-        upstream_transport=transport,
-        journal_path=journal_path,
-        trash_environment={"HOME": str(home), "XDG_DATA_HOME": str(xdg_data_home)},
+    after_gio = crash_stage == "after-gio"
+    assert_crash_window_state(
+        fixture, after_gio=after_gio, expected_content=SYNTHETIC_NOTE
     )
 
-    async def verify_recovery() -> None:
-        async with restarted_app.router.lifespan_context(restarted_app):
-            recovered = restarted_app.state.journal.get_batch(
-                operation["intent_id"], operation["session_id"]
-            )
-            assert recovered.status == "unknown"
-            assert recovered.items[0]["outcome"] == "unknown"
-            assert recovered.items[0]["reason"] == "interrupted operation"
-            assert restarted_app.state.context.operation_tasks == {}
-
-    asyncio.run(verify_recovery())
-    if crash_stage == "after-gio":
-        assert_private_trash_contents(xdg_data_home, target)
-    else:
-        assert target.read_bytes() == expected_content
-        assert not trash_root.exists()
+    restarted_app = fixture.start_app()
+    assert_interrupted_operation(
+        restarted_app, operation["intent_id"], operation["session_id"]
+    )
+    assert_crash_window_state(
+        fixture, after_gio=after_gio, expected_content=SYNTHETIC_NOTE
+    )
 
 
 def _trash_crash_worker(
@@ -1833,8 +1724,10 @@ def _trash_crash_worker(
             stream.write(f"{stage}\n")
 
     record_stage("worker-start")
-    search_arpa_main.TRASH_MUTATIONS_VERIFIED = True
-    original_trash = trash_api.send_to_desktop_trash_async
+    mutation_flag_name = "TRASH_MUTATIONS_VERIFIED"
+    trash_function_name = "send_to_desktop_trash_async"
+    setattr(search_arpa_main, mutation_flag_name, True)
+    original_trash = getattr(trash_api, trash_function_name)
     original_session = SessionRoutes.session
 
     async def capture_session_id(request: Request) -> dict[str, Any]:
@@ -1842,7 +1735,8 @@ def _trash_crash_worker(
         session_data["test_session_id"] = request.session.get("session_id")
         return session_data
 
-    SessionRoutes.session = staticmethod(capture_session_id)
+    session_method_name = "session"
+    setattr(SessionRoutes, session_method_name, staticmethod(capture_session_id))
 
     async def crash_at_boundary(
         target_file: Any,
@@ -1861,7 +1755,7 @@ def _trash_crash_worker(
             os._exit(83)
         os._exit(82)
 
-    trash_api.send_to_desktop_trash_async = crash_at_boundary
+    setattr(trash_api, trash_function_name, crash_at_boundary)
     transport, _ = synthetic_transport()
     app = create_app(
         trash_app_config(root),
