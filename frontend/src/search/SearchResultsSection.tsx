@@ -1,4 +1,5 @@
 import { SearchResults } from "./SearchResults";
+import { navigateToPage } from "./search-page-navigation";
 import type { NavigationMode } from "./search-preferences";
 import type { SearchItem } from "./types";
 import type { useSelection, useTrashActions } from "./useFileActions";
@@ -72,7 +73,7 @@ export function SearchResultsSection({
       page={search.page}
       pageSize={search.pageSize}
       mode={navigationMode}
-      onPage={(page) => runSearch(page)}
+      onPage={(page) => navigateToPage(page, runSearch)}
       onPreview={onPreview}
       onToggle={selection.toggleSelection}
       onSelectPage={selection.selectCurrentPage}
