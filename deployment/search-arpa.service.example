@@ -4,7 +4,7 @@ After=default.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Projects/search_arpa
+WorkingDirectory=%h/Projects/search.arpa
 ExecStart=%h/.local/bin/uv run python -m search_arpa serve
 Restart=on-failure
 RestartSec=2

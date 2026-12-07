@@ -70,7 +70,7 @@ def main() -> None:
             encoding="utf-8"
         )
         service_text = service_template.replace(
-            "WorkingDirectory=%h/Projects/search_arpa", f"WorkingDirectory={repo}"
+            "WorkingDirectory=%h/Projects/search.arpa", f"WorkingDirectory={repo}"
         ).replace("ExecStart=%h/.local/bin/uv", f"ExecStart={uv}")
         if service_text == service_template:
             raise AssertionError(

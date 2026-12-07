@@ -280,7 +280,7 @@ synthetic login secret. Five warmups per path and 50 paired samples queried
 `/api/search` returned the same single synthetic record. Results: direct p50 /
 p95 **0.845 / 0.990 ms**; app p50 / p95 **3.350 / 3.823 ms**; paired app-minus-
 direct median / p95 **2.495 / 2.947 ms**. The executed command was
-`UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_PROJECT_ENVIRONMENT=/home/mauricio/Projects/search_arpa/.venv UV_LINK_MODE=copy uv run --offline python /tmp/search-arpa-benchmark.py "$PWD/.fixture-benchmark-q2RRSB"`.
+`UV_CACHE_DIR=/tmp/search-arpa-uv-cache UV_PROJECT_ENVIRONMENT=/home/mauricio/Projects/search.arpa/.venv UV_LINK_MODE=copy uv run --offline python /tmp/search-arpa-benchmark.py "$PWD/.fixture-benchmark-q2RRSB"`.
 That temporary script and the fixture were removed after the run. This is a
 small warm smoke benchmark, not evidence for the implementation-spec targets;
 the test method and limitations are recorded in [benchmarks.md](benchmarks.md).
