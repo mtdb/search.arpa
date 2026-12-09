@@ -67,10 +67,11 @@ export function SearchControls(props: SearchControlsProps) {
         )}
       </form>
       <details className="search-syntax">
-        <summary>Sintaxis</summary>
+        <summary>Syntax</summary>
         <p>
-          Filtra por tipo MIME: <code>mime:application/pdf</code>,{" "}
-          <code>mime:image/*</code> o excluye con <code>-mime:image/gif</code>.
+          Filter by MIME type: <code>mime:application/pdf</code>,{" "}
+          <code>mime:image/*</code>, or exclude with{" "}
+          <code>-mime:image/gif</code>.
         </p>
       </details>
       {props.isHome ? (

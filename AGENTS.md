@@ -1,5 +1,6 @@
 # Agent instructions
 
+- Write all project-facing text and code comments in English, including UI copy, documentation, tests, and source comments.
 - Keep changes focused, typed and maintainable; follow the Ruff and mypy settings in `pyproject.toml`.
 - Use pnpm, TypeScript strict mode and Biome for frontend work; keep frontend checks in the quality gates.
 - Add or update tests when behavior changes; run the relevant tests and report what you verified.
