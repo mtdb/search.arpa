@@ -51,40 +51,38 @@ export function prepareSearch({
   const parsed = parseMimeQuery(term, facets);
   if (parsed.error) return { status: "unavailable", reason: parsed.error };
   const filters = filterOverride ?? filtersFor(view);
-  if (parsed.active) {
-    const resolvedFilters = { ...filters, mime_types: [...filters.mime_types] };
-    const available =
-      facets?.mime_types.map((option) => option.mime_type) ?? [];
-    const includes = parsed.includes.flatMap((pattern) =>
-      available.filter((mime) =>
-        pattern.endsWith("/*")
-          ? mime.startsWith(pattern.slice(0, -1))
-          : mime === pattern,
-      ),
-    );
-    const excludes = parsed.excludes.flatMap((pattern) =>
-      available.filter((mime) =>
-        pattern.endsWith("/*")
-          ? mime.startsWith(pattern.slice(0, -1))
-          : mime === pattern,
-      ),
-    );
-    const selected = parsed.includes.length
-      ? [...new Set(includes)]
-      : resolvedFilters.mime_types.length
-        ? resolvedFilters.mime_types
-        : available;
-    resolvedFilters.mime_types = selected.filter(
-      (mime) =>
-        !excludes.includes(mime) &&
-        (!filters.mime_types.length || filters.mime_types.includes(mime)),
-    );
-    if (!resolvedFilters.mime_types.length) return { status: "excluded" };
-    Object.assign(filters, resolvedFilters);
-  }
+  if (!applyMimeQuery(parsed, filters, facets)) return { status: "excluded" };
   if (filters.mime_types_match_none) return { status: "excluded" };
   if (!parsed.text && !filters.mime_types.length) return { status: "excluded" };
   return { status: "ready", csrf, capabilities, filters, term: parsed.text };
+}
+
+function applyMimeQuery(
+  parsed: ReturnType<typeof parseMimeQuery>,
+  filters: SearchFilters,
+  facets: Facets | null | undefined,
+): boolean {
+  if (!parsed.active) return true;
+  const available = facets?.mime_types.map((option) => option.mime_type) ?? [];
+  const resolve = (pattern: string) =>
+    available.filter((mime) =>
+      pattern.endsWith("/*")
+        ? mime.startsWith(pattern.slice(0, -1))
+        : mime === pattern,
+    );
+  const included = [...new Set(parsed.includes.flatMap(resolve))];
+  const excluded = new Set(parsed.excludes.flatMap(resolve));
+  const selected = parsed.includes.length
+    ? included
+    : filters.mime_types.length
+      ? filters.mime_types
+      : available;
+  filters.mime_types = selected.filter(
+    (mime) =>
+      !excluded.has(mime) &&
+      (!filters.mime_types.length || filters.mime_types.includes(mime)),
+  );
+  return filters.mime_types.length > 0;
 }
 
 function parseMimeQuery(term: string, facets: Facets | null | undefined) {
