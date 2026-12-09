@@ -425,6 +425,26 @@ test("large files browses by threshold and restores its URL", async ({
   );
 });
 
+test("leaving large files resets the sort for other views", async ({
+  page,
+}) => {
+  await installDelayedSearch(page);
+  await signIn(page);
+  await page.getByRole("button", { name: "Large Files" }).click();
+  await expect(page).toHaveURL(/sort=size/);
+  await page.getByRole("button", { name: "Documents" }).click();
+  await expect(page).toHaveURL(/view=documents/);
+  await expect(page).not.toHaveURL(/sort=size/);
+  await page.getByLabel("Search local files").fill("report");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByLabel("Sort results")).toHaveValue("relevance");
+  await page.getByRole("button", { name: "Large Files" }).click();
+  await expect(page.getByLabel("Sort results")).toHaveValue("size");
+  await page.getByRole("button", { name: "Images", exact: true }).click();
+  await expect(page).not.toHaveURL(/sort=size/);
+  await expect(page.getByLabel("Sort results")).toHaveValue("relevance");
+});
+
 async function installDelayedSearch(
   page: import("@playwright/test").Page,
   models: {

@@ -223,8 +223,13 @@ function launchSearch(
   sizeOverride?: string,
 ): void {
   const term = options.query.trim();
-  if (!term && nextView !== "large-files") return;
-  const sort = sortOverride ?? options.selectedSort;
+  if (!term && nextView !== "large-files" && options.view !== "large-files")
+    return;
+  const sort =
+    sortOverride ??
+    (options.view === "large-files" && nextView !== "large-files"
+      ? "relevance"
+      : options.selectedSort);
   const state = urlStateFromSelections(
     options,
     term,
@@ -239,9 +244,9 @@ function launchSearch(
   options.setItems([]);
   options.setWarnings([]);
   options.clearSelection();
-  if (sortOverride || nextView === "large-files")
-    options.setSelectedSort(state.sort);
+  options.setSelectedSort(state.sort);
   options.setView(nextView);
+  if (!term && nextView !== "large-files") return;
   started.current = true;
   void options.performSearch(
     term,
