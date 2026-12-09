@@ -585,3 +585,12 @@ indices, model/CLIP compatibility, refresh integration, hostile concurrent
 filesystem writers, restart recovery after an actual crash, or all desktop
 Trash implementations. Host roots and paths from `/i` are never authorization
 inputs.
+
+### Large-file browsing
+
+A disposable sist2 4.1.2 SQLite fixture with synthetic files of 1,000,
+100,000,000, and 120,000,000 bytes verified a size-only request with the
+`query` field omitted, `sizeMin: 100000000`, and descending size sort. It
+returned the two large files in order; a page size of one and the first hit's
+`sort` cursor returned the second file on the next page. Sending an empty
+`query` field returned no hits in this fixture, so size-only requests omit it.

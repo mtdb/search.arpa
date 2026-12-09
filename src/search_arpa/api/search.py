@@ -468,11 +468,12 @@ def build_search_body(data: SearchRequest, claims: CursorClaims) -> dict[str, An
     body: dict[str, Any] = {
         "pageSize": data.page_size,
         "sort": SEARCH_SORTS[data.sort],
-        "query": '"' + data.query.replace('"', '""') + '"' if data.query else "",
         "searchInPath": True,
         "highlight": True,
         "highlightContextSize": 100,
     }
+    if data.query:
+        body["query"] = '"' + data.query.replace('"', '""') + '"'
     if data.visual is not None:
         # The text is represented by the CLIP vector in visual mode. Keeping
         # it as an FTS query would restrict results to lexical matches.

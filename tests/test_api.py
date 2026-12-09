@@ -1838,3 +1838,21 @@ def test_empty_search_requires_large_file_threshold() -> None:
         SearchRequest(query="", filters={"size_min": 99_999_999})
     request = SearchRequest(query="", filters={"size_min": 100_000_000}, sort="size")
     assert request.filters.size_min == 100_000_000
+
+
+def test_large_file_search_omits_empty_upstream_query() -> None:
+    data = SearchRequest.model_validate(
+        {"query": "", "filters": {"size_min": 100_000_000}, "sort": "size"}
+    )
+    body = build_search_body(
+        data,
+        CursorClaims(
+            fingerprint="synthetic-fingerprint",
+            session_id="synthetic-session",
+            signing_key=BOOTSTRAP_SECRET,
+        ),
+    )
+    assert "query" not in body
+    assert body["sizeMin"] == 100_000_000
+    assert body["sort"] == "size"
+    assert body["sortAsc"] is False

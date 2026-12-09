@@ -401,6 +401,30 @@ test("keeps visible search text at WCAG AA contrast on white", async ({
   }
 });
 
+test("large files browses by threshold and restores its URL", async ({
+  page,
+}) => {
+  await installDelayedSearch(page);
+  await signIn(page);
+  await page.getByRole("button", { name: "Large Files" }).click();
+  await expect(page).toHaveURL(/view=large-files/);
+  await expect(page.getByRole("button", { name: "+100 MB" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "+500 MB" }).click();
+  await expect(page).toHaveURL(/size_min=500000000/);
+  await expect(page.getByRole("button", { name: "+500 MB" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.reload();
+  await expect(page.getByRole("button", { name: "+500 MB" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
 async function installDelayedSearch(
   page: import("@playwright/test").Page,
   models: {
