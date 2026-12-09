@@ -1,5 +1,6 @@
 import { useDialogFocus } from "./SearchOverlays";
 import type { NavigationMode } from "./search-preferences";
+import { resolveTrashControlsState } from "./search-preferences";
 
 interface SearchSettingsDialogProps {
   returnFocusTarget: HTMLElement | null;
@@ -7,6 +8,8 @@ interface SearchSettingsDialogProps {
   navigationMode: NavigationMode;
   pageSize: number;
   showTrashControls: boolean;
+  trashAvailable: boolean | null;
+  capabilitiesError: string | null;
   onClose: () => void;
   onNavigationMode: (value: NavigationMode) => void;
   onPageSize: (value: number) => void;
@@ -18,6 +21,11 @@ export function SearchSettingsDialog(props: SearchSettingsDialogProps) {
     props.onClose,
     props.returnFocusTarget,
     props.fallbackFocusTarget,
+  );
+  const trashControls = resolveTrashControlsState(
+    props.showTrashControls,
+    props.trashAvailable,
+    props.capabilitiesError,
   );
 
   return (
@@ -76,16 +84,27 @@ export function SearchSettingsDialog(props: SearchSettingsDialogProps) {
               <option value={50}>50</option>
             </select>
           </label>
-          <label className="settings-checkbox">
-            <input
-              checked={props.showTrashControls}
-              onChange={(event) =>
-                props.onShowTrashControls(event.currentTarget.checked)
-              }
-              type="checkbox"
-            />
-            Show file selection and Trash controls
-          </label>
+          <div className="settings-checkbox-group">
+            <label className="settings-checkbox">
+              <input
+                aria-describedby={
+                  trashControls.hint ? "trash-controls-hint" : undefined
+                }
+                checked={trashControls.checked}
+                disabled={trashControls.disabled}
+                onChange={(event) =>
+                  props.onShowTrashControls(event.currentTarget.checked)
+                }
+                type="checkbox"
+              />
+              Show file selection and Trash controls
+            </label>
+            {trashControls.hint && (
+              <p className="settings-hint" id="trash-controls-hint">
+                {trashControls.hint}
+              </p>
+            )}
+          </div>
         </div>
       </section>
     </div>

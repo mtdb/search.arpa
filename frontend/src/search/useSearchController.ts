@@ -76,6 +76,7 @@ export function useSearchController({
     setPageSize: requests.setPageSize,
     loading: requests.loading,
     error: requests.error ?? connection.error,
+    capabilitiesError: connection.error,
     setError: requests.setError,
     showFilters,
     setShowFilters,

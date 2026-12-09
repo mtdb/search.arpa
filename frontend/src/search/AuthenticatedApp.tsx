@@ -211,6 +211,8 @@ export function AuthenticatedApp({
           navigationMode={preferences.navigationMode}
           pageSize={search.pageSize}
           showTrashControls={preferences.showTrashControls}
+          trashAvailable={capabilities ? capabilities.features.trash : null}
+          capabilitiesError={search.capabilitiesError}
           onClose={() => setShowPreferences(false)}
           onNavigationMode={(navigationMode) => {
             updatePreferences({ navigationMode });

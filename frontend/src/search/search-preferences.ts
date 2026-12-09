@@ -55,6 +55,37 @@ function readLegacyNavigationMode(): NavigationMode {
   }
 }
 
+export interface TrashControlsState {
+  checked: boolean;
+  disabled: boolean;
+  hint: string | null;
+}
+
+/** Resolves checkbox state and availability notice from server Trash support. */
+export function resolveTrashControlsState(
+  showTrashControls: boolean,
+  trashAvailable: boolean | null,
+  capabilitiesError: string | null = null,
+): TrashControlsState {
+  if (trashAvailable === true) {
+    return { checked: showTrashControls, disabled: false, hint: null };
+  }
+  if (trashAvailable === false) {
+    return {
+      checked: false,
+      disabled: true,
+      hint: "Trash is disabled in the server configuration.",
+    };
+  }
+  return {
+    checked: false,
+    disabled: true,
+    hint: capabilitiesError
+      ? "Trash availability could not be verified."
+      : "Checking whether Trash is enabled on the server.",
+  };
+}
+
 function isSearchPreferences(value: unknown): value is SearchPreferences {
   if (!value || typeof value !== "object") return false;
   const preferences = value as Partial<SearchPreferences>;

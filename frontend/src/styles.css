@@ -801,6 +801,10 @@ footer {
   color: #3c4043;
   font: inherit;
 }
+.settings-checkbox-group {
+  display: grid;
+  gap: 6px;
+}
 .settings-checkbox {
   display: flex;
   align-items: center;
@@ -812,6 +816,16 @@ footer {
   width: 18px;
   height: 18px;
   accent-color: var(--blue);
+}
+.settings-checkbox:has(input:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.settings-hint {
+  margin: 0;
+  padding-left: 28px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .trash-review-list {
   overflow: auto;

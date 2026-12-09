@@ -12,6 +12,15 @@ test("settings persist and migrate the saved navigation preference", async ({
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await expect(page.getByLabel("Navigation")).toHaveValue("load-more");
+  await expect(
+    page.getByLabel("Show file selection and Trash controls"),
+  ).toBeDisabled();
+  await expect(
+    page.getByLabel("Show file selection and Trash controls"),
+  ).not.toBeChecked();
+  await expect(
+    page.getByText("Trash is disabled in the server configuration."),
+  ).toBeVisible();
   await page.getByLabel("Results per page").selectOption("50");
   await expect
     .poll(() =>
