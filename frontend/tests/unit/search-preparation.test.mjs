@@ -206,3 +206,20 @@ test("prefers an explicit filter override", () => {
   assert.equal(result.status, "ready");
   assert.deepEqual(result.filters, override);
 });
+
+test("large files permits an empty query only with a bounded minimum size", () => {
+  const base = {
+    session,
+    capabilities: capabilities(),
+    term: "",
+    view: "large-files",
+    facets: null,
+  };
+  const bounded = prepareSearch({
+    ...base,
+    filtersFor: () => ({ ...filters(), size_min: 100_000_000 }),
+  });
+  assert.equal(bounded.status, "ready");
+  const unbounded = prepareSearch({ ...base, filtersFor });
+  assert.equal(unbounded.status, "excluded");
+});

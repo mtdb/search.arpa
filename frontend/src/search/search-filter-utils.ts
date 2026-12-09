@@ -7,7 +7,7 @@ export function mimeTypesForView(
   mimeMode: "include" | "exclude" = "include",
 ): string[] {
   const viewTypes =
-    view === "all" || view === "privacy"
+    view === "all" || view === "privacy" || view === "large-files"
       ? mimeTypes
       : mimeTypes.filter((mime) =>
           view === "images"
@@ -15,7 +15,9 @@ export function mimeTypesForView(
             : !mime.startsWith("image/"),
         );
   if (!selectedMimes.length)
-    return view === "all" || view === "privacy" ? [] : viewTypes;
+    return view === "all" || view === "privacy" || view === "large-files"
+      ? []
+      : viewTypes;
   if (mimeMode === "exclude") {
     const allowed = viewTypes.filter((mime) => !selectedMimes.includes(mime));
     return allowed.length === 0 ? viewTypes : allowed;

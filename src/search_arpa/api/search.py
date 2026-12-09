@@ -468,7 +468,7 @@ def build_search_body(data: SearchRequest, claims: CursorClaims) -> dict[str, An
     body: dict[str, Any] = {
         "pageSize": data.page_size,
         "sort": SEARCH_SORTS[data.sort],
-        "query": '"' + data.query.replace('"', '""') + '"',
+        "query": '"' + data.query.replace('"', '""') + '"' if data.query else "",
         "searchInPath": True,
         "highlight": True,
         "highlightContextSize": 100,

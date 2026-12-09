@@ -40,7 +40,8 @@ export function prepareSearch({
   facets,
 }: SearchPreparationInput): SearchPreparation {
   const csrf = session?.csrf_token;
-  if (!csrf || !term.trim()) return { status: "skip" };
+  if (!csrf || (!term.trim() && view !== "large-files"))
+    return { status: "skip" };
   if (!capabilities?.features.lexical_search) {
     if (!capabilities) return { status: "cancel" };
     return {
@@ -53,7 +54,12 @@ export function prepareSearch({
   const filters = filterOverride ?? filtersFor(view);
   if (!applyMimeQuery(parsed, filters, facets)) return { status: "excluded" };
   if (filters.mime_types_match_none) return { status: "excluded" };
-  if (!parsed.text && !filters.mime_types.length) return { status: "excluded" };
+  if (
+    !parsed.text &&
+    !filters.mime_types.length &&
+    (filters.size_min ?? 0) < 100_000_000
+  )
+    return { status: "excluded" };
   return { status: "ready", csrf, capabilities, filters, term: parsed.text };
 }
 

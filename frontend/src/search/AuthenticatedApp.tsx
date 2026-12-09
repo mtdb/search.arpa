@@ -90,7 +90,7 @@ export function AuthenticatedApp({
   const changePageSize = (pageSize: number) => {
     updatePreferences({ pageSize });
     search.setPageSize(pageSize);
-    if (query.trim()) {
+    if (query.trim() || view === "large-files") {
       void search.performSearch(
         query,
         view,
@@ -214,7 +214,8 @@ export function AuthenticatedApp({
           onClose={() => setShowPreferences(false)}
           onNavigationMode={(navigationMode) => {
             updatePreferences({ navigationMode });
-            if (query.trim()) search.launchSearch(view);
+            if (query.trim() || view === "large-files")
+              search.launchSearch(view);
           }}
           onPageSize={changePageSize}
           onShowTrashControls={(showTrashControls) => {

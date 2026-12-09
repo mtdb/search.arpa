@@ -1825,3 +1825,16 @@ def _trash_crash_worker(
             os._exit(99)
 
     asyncio.run(commit_synthetic_target())
+
+
+def test_empty_search_requires_large_file_threshold() -> None:
+    from pydantic import ValidationError
+
+    from search_arpa.schemas import SearchRequest
+
+    with pytest.raises(ValidationError):
+        SearchRequest(query="")
+    with pytest.raises(ValidationError):
+        SearchRequest(query="", filters={"size_min": 99_999_999})
+    request = SearchRequest(query="", filters={"size_min": 100_000_000}, sort="size")
+    assert request.filters.size_min == 100_000_000

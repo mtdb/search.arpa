@@ -84,8 +84,14 @@ export function useSearchNavigation(options: SearchNavigationOptions) {
   useInitialSearch(options, initialSearchStarted);
   useBrowserHistory(options, initialSearchStarted);
   return useCallback(
-    (nextView: SearchView, sortOverride?: SearchSort) =>
-      launchSearch(options, initialSearchStarted, nextView, sortOverride),
+    (nextView: SearchView, sortOverride?: SearchSort, sizeOverride?: string) =>
+      launchSearch(
+        options,
+        initialSearchStarted,
+        nextView,
+        sortOverride,
+        sizeOverride,
+      ),
     [options],
   );
 }
@@ -106,7 +112,7 @@ function useInitialSearch(
   useEffect(() => {
     if (
       started.current ||
-      !shouldStartInitialSearch(session, capabilities, query)
+      !shouldStartInitialSearch(session, capabilities, query, view)
     ) {
       return;
     }
@@ -117,7 +123,7 @@ function useInitialSearch(
       null,
       false,
       filtersFor(view),
-      selectedSort,
+      view === "large-files" ? "size" : selectedSort,
     );
   }, [
     capabilities,
@@ -172,7 +178,7 @@ function useBrowserHistory(
         setSelectedDateMin,
         setSelectedDateMax,
       });
-      if (!next.query) {
+      if (!next.query && next.view !== "large-files") {
         setItems([]);
         return;
       }
@@ -183,7 +189,7 @@ function useBrowserHistory(
         null,
         false,
         filtersFromUrlState(next, facets),
-        next.sort,
+        next.view === "large-files" ? "size" : next.sort,
       );
     };
     window.addEventListener("popstate", onPopState);
@@ -214,16 +220,27 @@ function launchSearch(
   started: MutableRefObject<boolean>,
   nextView: SearchView,
   sortOverride?: SearchSort,
+  sizeOverride?: string,
 ): void {
   const term = options.query.trim();
-  if (!term) return;
+  if (!term && nextView !== "large-files") return;
   const sort = sortOverride ?? options.selectedSort;
-  const state = urlStateFromSelections(options, term, nextView, sort);
+  const state = urlStateFromSelections(
+    options,
+    term,
+    nextView,
+    nextView === "large-files" ? "size" : sort,
+  );
+  if (sizeOverride !== undefined) {
+    state.sizeMin = sizeOverride;
+    options.setSelectedSizeMin(sizeOverride);
+  }
   window.history.pushState({}, "", buildSearchUrl(state));
   options.setItems([]);
   options.setWarnings([]);
   options.clearSelection();
-  if (sortOverride) options.setSelectedSort(sortOverride);
+  if (sortOverride || nextView === "large-files")
+    options.setSelectedSort(state.sort);
   options.setView(nextView);
   started.current = true;
   void options.performSearch(
@@ -232,7 +249,7 @@ function launchSearch(
     null,
     false,
     filtersFromSelections(options, nextView, state),
-    sort,
+    state.sort,
   );
 }
 
@@ -272,6 +289,9 @@ function filtersFromSelections(
       state.index,
     ),
     ...rangeFilters(state),
+    ...(state.view === "large-files"
+      ? { size_min: Math.max(Number(state.sizeMin) || 0, 100_000_000) }
+      : {}),
   };
 }
 
@@ -289,11 +309,12 @@ function shouldStartInitialSearch(
   session: Session | null,
   capabilities: Capabilities | null,
   query: string,
+  view: SearchView,
 ): boolean {
   return Boolean(
     session?.authenticated &&
       capabilities?.features.lexical_search &&
-      query &&
+      (query || view === "large-files") &&
       window.location.pathname === "/search",
   );
 }
@@ -329,5 +350,8 @@ export function filtersFromUrlState(
         ? state.tags.filter((tag) => tag.startsWith("pii."))
         : state.tags,
     ...rangeFilters(state),
+    ...(state.view === "large-files"
+      ? { size_min: Math.max(Number(state.sizeMin) || 0, 100_000_000) }
+      : {}),
   };
 }

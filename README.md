@@ -118,3 +118,7 @@ See the [implementation specification](docs/IMPLEMENTATION_SPEC.md),
 [security model](docs/security.md), and
 [acceptance record](docs/acceptance.md),
 [current limitations](docs/limitations.md).
+
+### Large Files
+
+Choose Large Files to browse indexed files of at least 100 MB, sorted by size. Use the threshold buttons or existing filters to narrow the results. Results reflect the most recent index, and available preview and Trash actions follow the same rules as search.

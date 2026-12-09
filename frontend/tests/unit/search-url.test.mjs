@@ -240,3 +240,10 @@ test("parses non-negative integers and inclusive date ranges", () => {
   );
   assert.equal(dateEndEpoch(""), null);
 });
+
+test("restores large files browsing with size sort and threshold", () => {
+  const state = parseSearchUrlState("?view=large-files&size_min=500000000");
+  assert.equal(state.view, "large-files");
+  assert.equal(state.sort, "size");
+  assert.equal(state.sizeMin, "500000000");
+});

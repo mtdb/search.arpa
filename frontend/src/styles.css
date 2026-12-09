@@ -966,3 +966,24 @@ footer {
     animation-duration: 0.01ms;
   }
 }
+
+.large-file-thresholds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+.large-file-thresholds button[aria-pressed="true"] {
+  background: #dceaff;
+}
+.large-file-size {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0 0 1rem 2rem;
+}
+.large-file-size progress {
+  width: 12rem;
+  max-width: 50%;
+}

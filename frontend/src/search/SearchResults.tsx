@@ -4,6 +4,7 @@ import {
   buildResultMessages,
   formatImageMetadata,
   formatSelectionSummary,
+  formatSize,
   formatTextMetadata,
   resultCountLabel,
   visiblePageNumbers,
@@ -306,17 +307,31 @@ function ResultList({
 >) {
   const selectedRefs = new Set(selectedItems.map((item) => item.ref));
   const Result = view === "images" ? ImageResult : TextResult;
+  const largest = Math.max(0, ...items.map((item) => item.size_bytes ?? 0));
   return (
     <div className={view === "images" ? "image-grid" : "result-list"}>
       {items.map((item) => (
-        <Result
-          key={item.ref}
-          item={item}
-          trashEnabled={trashEnabled}
-          onPreview={onPreview}
-          selected={selectedRefs.has(item.ref)}
-          onToggle={onToggle}
-        />
+        <div key={item.ref}>
+          <Result
+            item={item}
+            trashEnabled={trashEnabled}
+            onPreview={onPreview}
+            selected={selectedRefs.has(item.ref)}
+            onToggle={onToggle}
+          />
+          {view === "large-files" &&
+            item.size_bytes !== null &&
+            largest > 0 && (
+              <div className="large-file-size">
+                <span>{formatSize(item.size_bytes)}</span>
+                <progress
+                  aria-label={`Size of ${item.name}`}
+                  value={item.size_bytes}
+                  max={largest}
+                />
+              </div>
+            )}
+        </div>
       ))}
     </div>
   );

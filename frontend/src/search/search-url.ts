@@ -64,14 +64,17 @@ export function parseSearchUrlState(search: string): SearchUrlState {
   return {
     query: params.get("q") ?? "",
     view:
-      view === "images" || view === "documents" || view === "privacy"
+      view === "images" ||
+      view === "documents" ||
+      view === "privacy" ||
+      view === "large-files"
         ? view
         : "all",
     index: /^\d+$/.test(index) ? index : "",
     mime: [...new Set(params.getAll("mime_type").filter(Boolean))],
     mimeMode: params.get("mime_mode") === "exclude" ? "exclude" : "include",
     tags: params.getAll("tag"),
-    sort: parseSort(params.get("sort")),
+    sort: view === "large-files" ? "size" : parseSort(params.get("sort")),
     path: params.get("path") ?? "",
     sizeMin: parseIntegerInput(params.get("size_min")),
     sizeMax: parseIntegerInput(params.get("size_max")),

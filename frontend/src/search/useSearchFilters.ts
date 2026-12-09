@@ -68,7 +68,13 @@ export function useSearchFilters(
                 : []
             : tagOverride,
         paths: selectedPath ? [selectedPath] : [],
-        size_min: parseNonNegativeInteger(selectedSizeMin),
+        size_min:
+          view === "large-files"
+            ? Math.max(
+                parseNonNegativeInteger(selectedSizeMin) ?? 0,
+                100_000_000,
+              )
+            : parseNonNegativeInteger(selectedSizeMin),
         size_max: parseNonNegativeInteger(selectedSizeMax),
         date_min: dateStartEpoch(selectedDateMin),
         date_max: dateEndEpoch(selectedDateMax),

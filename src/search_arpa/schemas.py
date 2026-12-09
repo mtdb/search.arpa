@@ -86,6 +86,12 @@ class SearchRequest(StrictModel):
 
     @model_validator(mode="after")
     def check_visual_sort(self) -> SearchRequest:
+        if (
+            not self.query
+            and self.visual is None
+            and (self.filters.size_min or 0) < 100_000_000
+        ):
+            raise ValueError("empty searches require a minimum size of 100 MB")
         if self.visual is not None and self.sort != "relevance":
             raise ValueError("visual queries do not accept a lexical sort")
         return self

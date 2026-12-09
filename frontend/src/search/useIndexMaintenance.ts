@@ -50,7 +50,7 @@ export function useIndexMaintenance({
           `${result.pending} still pending.`,
       );
       await reloadIndexStatus();
-      if (query.trim())
+      if (query.trim() || view === "large-files")
         void performSearch(query, view, null, false, filtersFor(view), sort);
     } catch (reason) {
       setReconcileNotice(message(reason, "Reconciliation failed."));
@@ -78,7 +78,7 @@ export function useIndexMaintenance({
       const message = await refreshNoticeText(csrf, capabilities);
       await reloadIndexStatus();
       setRefreshNotice(message);
-      if (query.trim())
+      if (query.trim() || view === "large-files")
         void performSearch(query, view, null, false, filtersFor(view), sort);
     } catch (reason) {
       setRefreshNotice(message(reason, "Refresh failed."));

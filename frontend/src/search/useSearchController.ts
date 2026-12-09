@@ -6,7 +6,12 @@ import { useSearchConnection, useSearchRequests } from "./useSearchBackend";
 import { useSearchFilters } from "./useSearchFilters";
 import { useSearchNavigation } from "./useSearchNavigation";
 
-export type SearchView = "all" | "documents" | "images" | "privacy";
+export type SearchView =
+  | "all"
+  | "documents"
+  | "images"
+  | "privacy"
+  | "large-files";
 
 interface SearchControllerOptions {
   session: Session | null;

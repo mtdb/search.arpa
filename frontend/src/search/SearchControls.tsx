@@ -22,7 +22,7 @@ interface SearchControlsProps {
   inputRef: RefCallback<HTMLInputElement>;
   onQueryChange: (value: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onLaunchSearch: (view: SearchView) => void;
+  onLaunchSearch: (view: SearchView, sort?: undefined, size?: string) => void;
   onToggleFilters: () => void;
   onSelectedIndex: (value: string) => void;
   onSelectedMime: (value: string[]) => void;
@@ -83,6 +83,29 @@ export function SearchControls(props: SearchControlsProps) {
             onLaunch={props.onLaunchSearch}
             onToggleFilters={props.onToggleFilters}
           />
+          {props.view === "large-files" && (
+            <div className="large-file-thresholds">
+              <span>Minimum size</span>
+              {[100_000_000, 500_000_000, 1_000_000_000].map((bytes) => (
+                <button
+                  key={bytes}
+                  type="button"
+                  aria-pressed={
+                    Number(props.selectedSizeMin || 100_000_000) === bytes
+                  }
+                  onClick={() => {
+                    props.onLaunchSearch(
+                      "large-files",
+                      undefined,
+                      String(bytes),
+                    );
+                  }}
+                >
+                  {bytes < 1_000_000_000 ? `+${bytes / 1_000_000} MB` : "+1 GB"}
+                </button>
+              ))}
+            </div>
+          )}
           {props.view === "images" && (
             <ImageSearchMode
               available={props.capabilities?.features.visual_search ?? false}
@@ -138,6 +161,13 @@ function HomeSearchActions({
       </button>
       <button
         className="secondary-button"
+        type="button"
+        onClick={() => onLaunch("large-files")}
+      >
+        Large Files
+      </button>
+      <button
+        className="secondary-button"
         onClick={() => onLaunch("images")}
         type="button"
       >
@@ -156,7 +186,13 @@ function SearchTabs({
   onLaunch: (view: SearchView) => void;
   onToggleFilters: () => void;
 }) {
-  const tabs: SearchView[] = ["all", "documents", "images", "privacy"];
+  const tabs: SearchView[] = [
+    "all",
+    "documents",
+    "images",
+    "privacy",
+    "large-files",
+  ];
   return (
     <nav className="view-tabs" aria-label="Search type">
       {tabs.map((tab) => (
@@ -167,7 +203,11 @@ function SearchTabs({
           onClick={() => onLaunch(tab)}
           type="button"
         >
-          {tab === "all" ? "All" : tab[0].toUpperCase() + tab.slice(1)}
+          {tab === "large-files"
+            ? "Large Files"
+            : tab === "all"
+              ? "All"
+              : tab[0].toUpperCase() + tab.slice(1)}
         </button>
       ))}
       <button className="filter-toggle" onClick={onToggleFilters} type="button">

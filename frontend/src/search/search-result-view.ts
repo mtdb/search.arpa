@@ -80,13 +80,14 @@ function statusMessages({
   error,
   itemCount,
   query,
+  view,
 }: ResultMessageInput): ResultMessage[] {
   if (loading) {
     return [
       { id: "loading", text: "Searching…", tone: "quiet", live: "polite" },
     ];
   }
-  if (error || itemCount > 0 || !query) return [];
+  if (error || itemCount > 0 || (!query && view !== "large-files")) return [];
   return [
     {
       id: "empty",
