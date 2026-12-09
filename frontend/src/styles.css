@@ -109,6 +109,19 @@ select:focus-visible {
   width: min(680px, calc(100vw - 40px));
   gap: 10px;
 }
+.search-syntax {
+  width: min(680px, calc(100vw - 40px));
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.search-syntax summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.search-syntax p {
+  margin: 8px 0 0;
+}
 .selection-check input,
 .image-selection-check input {
   width: 18px;
