@@ -171,11 +171,14 @@ type MetadataItem = Pick<
   "display_path" | "mime_type" | "size_bytes" | "modified_at"
 >;
 
-export function formatTextMetadata(item: MetadataItem): string {
+export function formatTextMetadata(
+  item: MetadataItem,
+  includeSize = true,
+): string {
   return [
     displayText(item.display_path),
     displayText(item.mime_type),
-    formatSize(item.size_bytes),
+    includeSize ? formatSize(item.size_bytes) : null,
     formatModifiedDate(item.modified_at),
   ]
     .filter(Boolean)

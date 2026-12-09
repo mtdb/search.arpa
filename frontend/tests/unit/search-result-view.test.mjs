@@ -215,6 +215,18 @@ test("joins the available metadata parts", () => {
     `Trips/coast.jpg · image/jpeg · 2.0 KB · ${modified}`,
   );
   assert.equal(
+    formatTextMetadata(
+      {
+        display_path: "Trips/coast.jpg",
+        mime_type: "image/jpeg",
+        size_bytes: 2048,
+        modified_at: "2025-03-04T12:00:00Z",
+      },
+      false,
+    ),
+    `Trips/coast.jpg · image/jpeg · ${modified}`,
+  );
+  assert.equal(
     formatTextMetadata({
       display_path: "",
       mime_type: null,

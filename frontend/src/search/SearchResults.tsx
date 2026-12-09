@@ -306,33 +306,31 @@ function ResultList({
   "items" | "selectedItems" | "trashEnabled" | "view" | "onPreview" | "onToggle"
 >) {
   const selectedRefs = new Set(selectedItems.map((item) => item.ref));
-  const Result = view === "images" ? ImageResult : TextResult;
   const largest = Math.max(0, ...items.map((item) => item.size_bytes ?? 0));
   return (
     <div className={view === "images" ? "image-grid" : "result-list"}>
-      {items.map((item) => (
-        <div key={item.ref}>
-          <Result
+      {items.map((item) =>
+        view === "images" ? (
+          <ImageResult
+            key={item.ref}
             item={item}
             trashEnabled={trashEnabled}
             onPreview={onPreview}
             selected={selectedRefs.has(item.ref)}
             onToggle={onToggle}
           />
-          {view === "large-files" &&
-            item.size_bytes !== null &&
-            largest > 0 && (
-              <div className="large-file-size">
-                <span>{formatSize(item.size_bytes)}</span>
-                <progress
-                  aria-label={`Size of ${item.name}`}
-                  value={item.size_bytes}
-                  max={largest}
-                />
-              </div>
-            )}
-        </div>
-      ))}
+        ) : (
+          <TextResult
+            key={item.ref}
+            item={item}
+            trashEnabled={trashEnabled}
+            onPreview={onPreview}
+            selected={selectedRefs.has(item.ref)}
+            onToggle={onToggle}
+            largest={view === "large-files" ? largest : undefined}
+          />
+        ),
+      )}
     </div>
   );
 }
@@ -388,9 +386,12 @@ function TextResult({
   onPreview,
   selected,
   onToggle,
-}: ResultProps) {
+  largest,
+}: ResultProps & { largest?: number }) {
   return (
-    <article className="result-row">
+    <article
+      className={`result-row ${largest !== undefined ? "large-file-row" : ""}`}
+    >
       <SelectionCheckbox
         item={item}
         trashEnabled={trashEnabled}
@@ -406,7 +407,9 @@ function TextResult({
         >
           {item.name}
         </PreviewTrigger>
-        <p className="metadata">{formatTextMetadata(item)}</p>
+        <p className="metadata">
+          {formatTextMetadata(item, largest === undefined)}
+        </p>
         <Snippet item={item} />
         {item.tags.length > 0 && (
           <div className="tags">
@@ -421,6 +424,16 @@ function TextResult({
           </div>
         )}
       </div>
+      {largest !== undefined && item.size_bytes !== null && largest > 0 && (
+        <div className="large-file-size">
+          <span>{formatSize(item.size_bytes)}</span>
+          <progress
+            aria-label={`Size of ${item.name} relative to the largest shown`}
+            value={item.size_bytes}
+            max={largest}
+          />
+        </div>
+      )}
       <div className="result-actions">
         {item.actions.preview && (
           <PreviewTrigger

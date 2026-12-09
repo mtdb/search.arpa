@@ -84,8 +84,8 @@ export function SearchControls(props: SearchControlsProps) {
             onToggleFilters={props.onToggleFilters}
           />
           {props.view === "large-files" && (
-            <div className="large-file-thresholds">
-              <span>Minimum size</span>
+            <fieldset className="large-file-thresholds">
+              <legend>Minimum size</legend>
               {[100_000_000, 500_000_000, 1_000_000_000].map((bytes) => (
                 <button
                   key={bytes}
@@ -104,7 +104,7 @@ export function SearchControls(props: SearchControlsProps) {
                   {bytes < 1_000_000_000 ? `+${bytes / 1_000_000} MB` : "+1 GB"}
                 </button>
               ))}
-            </div>
+            </fieldset>
           )}
           {props.view === "images" && (
             <ImageSearchMode
