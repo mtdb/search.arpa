@@ -31,6 +31,7 @@ export function useSearchController({
   const requests = useSearchRequests({
     session,
     capabilities: connection.capabilities,
+    facets: connection.facets,
     filtersFor,
     resetSelectionAnchor,
     setItems,

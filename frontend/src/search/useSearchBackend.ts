@@ -74,6 +74,7 @@ export function useSearchConnection(session: Session | null) {
 export interface SearchRequestsOptions {
   session: Session | null;
   capabilities: Capabilities | null;
+  facets: Facets | null;
   filtersFor: (view: SearchView) => SearchFilters;
   resetSelectionAnchor: () => void;
   setItems: Dispatch<SetStateAction<SearchItem[]>>;
@@ -82,6 +83,7 @@ export interface SearchRequestsOptions {
 export function useSearchRequests({
   session,
   capabilities,
+  facets,
   filtersFor,
   resetSelectionAnchor,
   setItems,
@@ -133,6 +135,7 @@ export function useSearchRequests({
     () => ({
       session,
       capabilities,
+      facets,
       filtersFor,
       pageSize,
       cancelPendingRequest,
@@ -153,6 +156,7 @@ export function useSearchRequests({
     [
       cancelPendingRequest,
       capabilities,
+      facets,
       clearExcludedResults,
       filtersFor,
       pageSize,
@@ -184,6 +188,7 @@ export function useSearchRequests({
 interface PerformSearchDependencies {
   session: Session | null;
   capabilities: Capabilities | null;
+  facets: Facets | null;
   filtersFor: (view: SearchView) => SearchFilters;
   pageSize: number;
   cancelPendingRequest: () => void;
@@ -224,6 +229,7 @@ function createPerformSearch(deps: PerformSearchDependencies) {
       view,
       filterOverride,
       filtersFor: deps.filtersFor,
+      facets: deps.facets,
     });
     if (prepared.status === "skip") return;
     if (prepared.status !== "ready") {
@@ -235,7 +241,7 @@ function createPerformSearch(deps: PerformSearchDependencies) {
       {
         csrf: prepared.csrf,
         capabilities: prepared.capabilities,
-        term,
+        term: prepared.term,
         view,
         filters: prepared.filters,
         sort,

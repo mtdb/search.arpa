@@ -65,7 +65,7 @@ class VisualQuery(StrictModel):
 
 
 class SearchRequest(StrictModel):
-    query: str = Field(min_length=1, max_length=256)
+    query: str = Field(max_length=256)
     filters: SearchFilters = Field(default_factory=SearchFilters)
     visual: VisualQuery | None = None
     sort: str = "relevance"
@@ -75,8 +75,6 @@ class SearchRequest(StrictModel):
     @field_validator("query")
     @classmethod
     def check_query(cls, query: str) -> str:
-        if not query:
-            raise ValueError("enter a search term")
         return query
 
     @field_validator("sort")

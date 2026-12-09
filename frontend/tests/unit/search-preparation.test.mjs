@@ -141,7 +141,55 @@ test("resolves filters from the view when no override is given", () => {
     csrf: "csrf-token",
     capabilities: caps,
     filters: expected,
+    term: "trip",
   });
+});
+
+test("parses MIME inclusion and excludes with exclusions taking precedence", () => {
+  const facets = {
+    mime_types: ["application/pdf", "image/png", "image/jpeg", "image/gif"].map(
+      (mime_type) => ({ mime_type, count: 1 }),
+    ),
+    tags: [],
+  };
+  const result = prepareSearch({
+    session,
+    capabilities: capabilities(),
+    term: "trip mime:image/* -mime:image/gif",
+    view: "all",
+    filtersFor,
+    facets,
+  });
+  assert.equal(result.status, "ready");
+  assert.equal(result.term, "trip");
+  assert.deepEqual(result.filters.mime_types, ["image/png", "image/jpeg"]);
+});
+
+test("supports MIME-only searches and preserves quoted operators as text", () => {
+  const facets = {
+    mime_types: [{ mime_type: "application/pdf", count: 1 }],
+    tags: [],
+  };
+  const filtered = prepareSearch({
+    session,
+    capabilities: capabilities(),
+    term: "mime:application/pdf",
+    view: "all",
+    filtersFor,
+    facets,
+  });
+  assert.equal(filtered.status, "ready");
+  assert.equal(filtered.term, "");
+  const literal = prepareSearch({
+    session,
+    capabilities: capabilities(),
+    term: '"mime:application/pdf"',
+    view: "all",
+    filtersFor,
+    facets,
+  });
+  assert.equal(literal.status, "ready");
+  assert.equal(literal.term, "mime:application/pdf");
 });
 
 test("prefers an explicit filter override", () => {

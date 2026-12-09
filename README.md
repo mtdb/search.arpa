@@ -7,6 +7,11 @@ opt-in two-step Trash workflow for explicitly mapped files on the verified
 sist2 contract. Image content search uses a locally configured CLIP encoder.
 The Settings dialog stores navigation, page size, and file-selection visibility
 preferences in the browser's local storage.
+
+Search queries accept MIME filters such as `invoice mime:application/pdf`,
+`mime:image/png,image/jpeg`, and `mime:image/* -mime:image/gif`. Filters match
+the available MIME facets; exclusions take precedence. Quoted operators are
+treated as search text.
 The tested upstream contracts are sist2 `4.1.2` and `4.2.1` with SQLite; see
 [the recorded contract](docs/upstream-contract.md).
 

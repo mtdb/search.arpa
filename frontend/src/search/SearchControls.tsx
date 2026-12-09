@@ -60,6 +60,9 @@ export function SearchControls(props: SearchControlsProps) {
           onChange={(event) => props.onQueryChange(event.target.value)}
           placeholder="Search your local files…"
         />
+        <small>
+          Try mime:application/pdf, mime:image/*, or -mime:image/gif.
+        </small>
         {!props.isHome && (
           <button className="primary-button" type="submit">
             Search
