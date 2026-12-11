@@ -164,6 +164,9 @@ select:focus-visible {
 .search-home {
   width: min(620px, calc(100vw - 40px));
 }
+.app-home .search-syntax {
+  width: min(620px, calc(100vw - 40px));
+}
 .primary-button,
 .secondary-button {
   min-height: 40px;
