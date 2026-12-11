@@ -128,11 +128,8 @@ security, and doc-drift checks.
   host's user manager and login configuration were not modified.
 - The current product license has not been selected.
 
-See the [implementation specification](docs/IMPLEMENTATION_SPEC.md),
 [installation notes](docs/installation.md),
-[security model](docs/security.md), and
-[acceptance record](docs/acceptance.md),
-[current limitations](docs/limitations.md).
+[security model](docs/security.md).
 
 ### Large Files
 
