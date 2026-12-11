@@ -1417,6 +1417,10 @@ def test_missing_desktop_trash_backend_keeps_synthetic_mutation_disabled(
         assert search.status_code == 200
         reference = search.json()["items"][0]["ref"]
         assert search.json()["items"][0]["actions"]["trash"] is False
+        assert (
+            search.json()["items"][0]["trash_reason"]
+            == "Trash is not available on this server"
+        )
         prepared = await client.post(
             "/api/trash/prepare", json={"refs": [reference]}, headers=headers
         )

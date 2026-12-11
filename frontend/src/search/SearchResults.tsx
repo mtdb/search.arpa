@@ -549,12 +549,14 @@ function SelectionCheckbox({
   className,
 }: Omit<ResultProps, "onPreview"> & { className: string }) {
   if (!trashEnabled) return null;
+  const blockedHint = trashBlockedHint(item);
   return (
-    <label className={className}>
+    <label className={className} title={blockedHint ?? undefined}>
       <input
         aria-label={`Select ${item.name}`}
         checked={selected}
         disabled={!item.actions.trash}
+        title={blockedHint ?? undefined}
         onChange={(event) =>
           onToggle(
             item,
@@ -567,4 +569,12 @@ function SelectionCheckbox({
       />
     </label>
   );
+}
+
+/** Tooltip text explaining why a result cannot be selected for Trash. */
+function trashBlockedHint(item: SearchItem): string | null {
+  if (item.actions.trash) return null;
+  const reason = item.trash_reason?.trim();
+  if (!reason) return "This file can't be moved to Trash.";
+  return `Can't move to Trash: ${reason.replace(/\.$/, "")}.`;
 }

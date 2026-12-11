@@ -53,6 +53,8 @@ export type SearchItem = {
   archive_member: boolean;
   thumbnail_url: string | null;
   actions: { preview: boolean; download: boolean; trash: boolean };
+  /** Why the file cannot be sent to Trash; null when it can. */
+  trash_reason?: string | null;
 };
 
 export type SearchResponse = {

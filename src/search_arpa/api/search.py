@@ -626,6 +626,7 @@ def _serialize_item(
     context: ApiContext,
     info: dict[str, Any],
 ) -> dict[str, Any]:
+    trash_reason = context.trash_unavailable_reason(info, item.ref, session_id)
     return {
         "ref": item.ref,
         "index_id": str(item.index_id),
@@ -644,8 +645,9 @@ def _serialize_item(
         "actions": {
             "preview": _preview_available(item),
             "download": not item.archive_member,
-            "trash": context.trash_eligible(info, item.ref, session_id),
+            "trash": trash_reason is None,
         },
+        "trash_reason": trash_reason,
     }
 
 

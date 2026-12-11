@@ -125,19 +125,27 @@ class ApiContext:
         return None
 
     def trash_eligible(self, info: dict[str, Any], ref: str, session_id: str) -> bool:
+        return self.trash_unavailable_reason(info, ref, session_id) is None
+
+    def trash_unavailable_reason(
+        self, info: dict[str, Any], ref: str, session_id: str
+    ) -> str | None:
+        """Explain why a result cannot be sent to Trash, or None when it can."""
         if not self.trash_mutations_verified or shutil.which("gio") is None:
-            return False
+            return "Trash is not available on this server"
         try:
             _, index_id, member, name, extension, path, _, indexed_size = decode_ref(
                 ref, session_id, self.signing_key
             )
         except UpstreamError:
-            return False
-        if member or indexed_size is None:
-            return False
+            return "the file reference is invalid"
+        if member:
+            return "archive members cannot be sent to Trash"
+        if indexed_size is None:
+            return "the indexed file size is unknown"
         mapping = self.mapped_index(info, index_id)
         if mapping is None:
-            return False
+            return "this index has no verified writable path mapping"
         try:
             target = map_regular_file(
                 mapping,
@@ -145,9 +153,11 @@ class ApiContext:
                 name=name,
                 extension=extension,
             )
-        except UnsafeTargetError:
-            return False
-        return target.identity.size == indexed_size
+        except UnsafeTargetError as error:
+            return str(error)
+        if target.identity.size != indexed_size:
+            return "file size differs from the indexed record"
+        return None
 
     def validated_ref(
         self, ref: str, session_id: str

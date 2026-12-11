@@ -193,6 +193,7 @@ def _find_trash_target(opener: Any, csrf: str) -> dict[str, Any]:
     result = cast(dict[str, Any], search["items"][0])
     assert result["name"] == TARGET_RELATIVE.name
     assert result["actions"]["trash"] is True
+    assert result["trash_reason"] is None
     return result
 
 
@@ -356,6 +357,7 @@ def _verify_recreated_target_is_searchable(
     item = cast(dict[str, Any], search["items"][0])
     assert item["name"] == TARGET_RELATIVE.name
     assert item["actions"]["trash"] is True
+    assert item["trash_reason"] is None
     status = _json_request(opener, "/api/index/status")
     assert status["pending_reconciliation"] == 0
     _verify_private_trash(target, app_data)

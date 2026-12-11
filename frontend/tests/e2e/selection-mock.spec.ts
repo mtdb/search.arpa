@@ -24,6 +24,11 @@ test("shows a disabled selection checkbox for files that cannot be trashed", asy
   await expect(checkboxes.nth(0)).toBeEnabled();
   await expect(checkboxes.nth(1)).toBeDisabled();
   await expect(checkboxes.nth(2)).toBeEnabled();
+  await expect(checkboxes.nth(1)).toHaveAttribute(
+    "title",
+    "Can't move to Trash: a parent folder is writable by group or other users.",
+  );
+  await expect(checkboxes.nth(0)).not.toHaveAttribute("title");
 
   await page
     .getByRole("button", { name: "Select eligible files on this page" })
@@ -305,6 +310,10 @@ function searchResponse(ineligibleRef?: string) {
         download: true,
         trash: ref !== ineligibleRef,
       },
+      trash_reason:
+        ref === ineligibleRef
+          ? "a parent folder is writable by group or other users"
+          : null,
     })),
     next_cursor: null,
     total: 3,

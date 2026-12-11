@@ -119,6 +119,38 @@ def test_rejects_hard_links(
         )
 
 
+@pytest.mark.parametrize(
+    ("writable", "message"),
+    [
+        ("parent", "a parent folder is writable by group or other users"),
+        ("file", "the file is writable by group or other users"),
+    ],
+)
+def test_rejects_group_writable_paths_with_readable_reason(
+    mapped_root: tuple[IndexPathMapping, Path], writable: str, message: str
+) -> None:
+    mapping, root = mapped_root
+    parent = root / "shared"
+    folder = parent / "games"
+    folder.mkdir(parents=True, mode=0o700)
+    parent.chmod(0o700)
+    target = folder / "synthetic.iso"
+    target.write_text("synthetic only", encoding="utf-8")
+    target.chmod(0o600)
+    {"parent": parent, "folder": folder, "file": target}[writable].chmod(
+        0o770 if writable != "file" else 0o660
+    )
+
+    with pytest.raises(UnsafeTargetError) as error:
+        map_regular_file(
+            mapping,
+            relative_directory="shared/games",
+            name="synthetic",
+            extension="iso",
+        )
+    assert str(error.value) == message
+
+
 @pytest.mark.parametrize("component", ["directory", "file"])
 def test_rejects_paths_crossing_a_filesystem_boundary(
     mapped_root: tuple[IndexPathMapping, Path],

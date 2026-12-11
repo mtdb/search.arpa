@@ -336,7 +336,7 @@ def _inspect_regular_target(
 
 def _require_target_owner(target_metadata: os.stat_result) -> None:
     if target_metadata.st_uid != os.getuid():
-        raise UnsafeTargetError("file is not owned by the app user")
+        raise UnsafeTargetError("the file is not owned by the app user")
 
 
 def _require_writable_parent(parent: Path) -> None:
@@ -344,12 +344,12 @@ def _require_writable_parent(parent: Path) -> None:
         raise UnsafeTargetError("containing directory is not writable")
     parent_metadata = parent.lstat()
     if parent_metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        raise UnsafeTargetError("containing directory has untrusted writers")
+        raise UnsafeTargetError("its folder is writable by group or other users")
 
 
 def _require_private_file(target_metadata: os.stat_result) -> None:
     if target_metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        raise UnsafeTargetError("file has untrusted writers")
+        raise UnsafeTargetError("the file is writable by group or other users")
 
 
 def _require_trusted_directory(
@@ -357,15 +357,15 @@ def _require_trusted_directory(
 ) -> None:
     if metadata.st_uid != owner:
         message = (
-            "mapped root is not owned by the app user"
+            "the index root folder is not owned by the app user"
             if root
-            else "directory is not owned by the app user"
+            else "a parent folder is not owned by the app user"
         )
         raise UnsafeTargetError(message)
     if metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
         message = (
-            "mapped root has untrusted writers"
+            "the index root folder is writable by group or other users"
             if root
-            else "directory has untrusted writers"
+            else "a parent folder is writable by group or other users"
         )
         raise UnsafeTargetError(message)
