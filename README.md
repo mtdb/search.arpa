@@ -1,19 +1,34 @@
 # search.arpa
 
-`search.arpa` is a local-first search UI for a verified sist2 SQLite service.
-It includes an authenticated minimal homepage, lexical results, MIME and tag
-facets, image gallery, bounded previews, downloads, cursor pagination, and an
-opt-in two-step Trash workflow for explicitly mapped files on the verified
-sist2 contract. Image content search uses a locally configured CLIP encoder.
-The Settings dialog stores navigation, page size, and file-selection visibility
-preferences in the browser's local storage.
+`search.arpa` is a browser-based interface for searching and browsing files on
+your own system. It runs locally and connects to [sist2](https://github.com/sist2app/sist2),
+an indexing service that catalogs files and their searchable text. `search.arpa`
+uses an existing sist2 index; it does not scan or index files itself.
 
-Search queries accept MIME filters such as `invoice mime:application/pdf`,
-`mime:image/png,image/jpeg`, and `mime:image/* -mime:image/gif`. Filters match
-the available MIME facets; exclusions take precedence. Quoted operators are
-treated as search text.
-The tested upstream contracts are sist2 `4.1.2` and `4.2.1` with SQLite; see
-[the recorded contract](docs/upstream-contract.md).
+The project takes inspiration from [Google Desktop](https://googlepress.blogspot.com/2004/10/google-announces-desktop-search.html),
+which offered search across files and other information on a personal computer.
+`search.arpa` applies that desktop-search idea to an existing sist2 index.
+
+Search covers filenames and indexed text, with MIME and tag filters. The
+interface also includes an image gallery, previews and downloads, and a Large
+Files view. Privacy results use PII tags already present in the index. Optional
+Visual search uses a compatible locally configured CLIP model. Eligible files
+can be sent to the Linux desktop Trash after review and confirmation.
+
+The application is intended for a single-user Linux environment and runs
+locally without telemetry. The currently supported upstream contract covers
+sist2 `4.1.2` and `4.2.1` with SQLite. Visual search requires a compatible local
+model.
+
+## Screenshots
+
+| Search | Visual image search |
+| --- | --- |
+| ![Search results with query and file metadata](docs/screenshots/search-results.png) | ![Visual image search results showing matching map images](docs/screenshots/visual-search.png) |
+
+| Privacy results | Large Files |
+| --- | --- |
+| ![Privacy results with detected PII tags](docs/screenshots/privacy-results.png) | ![Large Files results sorted by file size](docs/screenshots/large-files.png) |
 
 ## Requirements
 
